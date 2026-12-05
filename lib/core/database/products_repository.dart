@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use, require_trailing_commas, curly_braces_in_flow_control_structures
+
 import 'dart:convert';
 import 'package:uuid/uuid.dart';
 import 'app_database.dart';
