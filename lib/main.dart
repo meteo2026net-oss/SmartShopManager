@@ -8,6 +8,7 @@ import 'core/database/app_database.dart';
 import 'core/database/store_repository.dart';
 import 'features/contacts/contacts_screen.dart';
 import 'features/inventory/products_screen.dart';
+import 'features/purchases/purchases_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -174,7 +175,8 @@ class _DashboardScreen extends StatelessWidget {
     ('المبيعات', 'الفواتير ونقطة البيع', Icons.point_of_sale_rounded),
     ('المنتجات والمخزون', 'الأصناف والأرصدة والجرد', Icons.inventory_2_outlined),
     ('العملاء', 'دليل العملاء', Icons.people_alt_outlined),
-    ('الموردون والمشتريات', 'التوريد واستلام البضائع', Icons.local_shipping_outlined),
+    ('الموردون', 'دليل الموردين', Icons.local_shipping_outlined),
+    ('المشتريات', 'أوامر الشراء واستلام البضائع', Icons.shopping_cart_outlined),
     ('الصيانة', 'طلبات الإصلاح والفنيون', Icons.build_circle_outlined),
     ('الفروع', 'الفروع والمستودعات والتحويلات', Icons.store_mall_directory_outlined),
     ('الحسابات', 'الصناديق والمدفوعات والمصروفات', Icons.account_balance_wallet_outlined),
@@ -217,6 +219,9 @@ class _DashboardScreen extends StatelessWidget {
                 }
                 if (index == 2 || index == 3) {
                   return ContactsScreen(companyId: company['id']! as String, isSupplier: index == 3);
+                }
+                if (index == 4) {
+                  return PurchasesScreen(companyId: company['id']! as String, currencyCode: company['base_currency']?.toString() ?? 'USD');
                 }
                 return _ModulePlaceholder(title: item.$1, description: item.$2);
               })),
