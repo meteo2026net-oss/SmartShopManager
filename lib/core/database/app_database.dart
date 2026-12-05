@@ -5,7 +5,7 @@ class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
-  static const int schemaVersion = 2;
+  static const int schemaVersion = 3;
   Database? _database;
 
   Future<Database> get database async {
@@ -24,6 +24,7 @@ class AppDatabase {
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createStockTransferSchema(db);
+        if (oldVersion < 3) await _createContactSchema(db);
       },
     );
     _database = db;
@@ -80,6 +81,40 @@ class AppDatabase {
     }
   }
 
+  static const List<String> _contactStatements = [
+    '''CREATE TABLE customers (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      name TEXT NOT NULL,
+      phone TEXT,
+      email TEXT,
+      address TEXT,
+      tax_number TEXT,
+      notes TEXT,
+      created_at TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1
+    )''',
+    '''CREATE TABLE suppliers (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      name TEXT NOT NULL,
+      phone TEXT,
+      email TEXT,
+      address TEXT,
+      tax_number TEXT,
+      notes TEXT,
+      created_at TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1
+    )''',
+    'CREATE INDEX idx_customers_company_name ON customers(company_id, name COLLATE NOCASE)',
+    'CREATE INDEX idx_suppliers_company_name ON suppliers(company_id, name COLLATE NOCASE)',
+  ];
+
+  Future<void> _createContactSchema(DatabaseExecutor db) async {
+    for (final statement in _contactStatements) {
+      await db.execute(statement);
+    }
+  }
   Future<void> _createSchema(Database db) async {
     final statements = <String>[
       '''CREATE TABLE companies (
@@ -208,6 +243,7 @@ class AppDatabase {
         sync_state TEXT NOT NULL DEFAULT 'pending'
       )''',
       ..._stockTransferStatements,
+      ..._contactStatements,
       'CREATE INDEX idx_products_company ON products(company_id, is_active)',
       'CREATE INDEX idx_stock_product_warehouse ON stock_movements(product_id, warehouse_id)',
       'CREATE INDEX idx_sales_branch_date ON sales(branch_id, created_at)',
