@@ -1,37 +1,24 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_shop_manager/main.dart';
 
 void main() {
-  testWidgets('shows the Arabic store dashboard and core modules', (tester) async {
-    await tester.pumpWidget(const SmartShopManagerApp());
+  testWidgets('shows the first-run workspace setup form in Arabic', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: OnboardingScreen(onCreated: () {})));
 
-    expect(find.text('إدارة المتجر'), findsOneWidget);
-    expect(find.text('نقطة البيع'), findsOneWidget);
-    expect(find.text('المخزون'), findsOneWidget);
-    expect(find.text('الصيانة'), findsOneWidget);
-    expect(find.text('الفروع'), findsOneWidget);
+    expect(find.text('إعداد المتجر لأول مرة'), findsOneWidget);
+    expect(find.text('اسم الشركة أو المتجر'), findsOneWidget);
+    expect(find.text('اسم الفرع الأول'), findsOneWidget);
+    expect(find.text('اسم المستودع الأول'), findsOneWidget);
+    expect(find.text('رمز العملة (3 أحرف)'), findsOneWidget);
   });
 
-  testWidgets('opens the inventory module from the dashboard', (tester) async {
-    await tester.pumpWidget(const SmartShopManagerApp());
+  testWidgets('requires the workspace setup fields', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: OnboardingScreen(onCreated: () {})));
 
-    await tester.tap(find.text('المخزون'));
+    await tester.tap(find.text('إنشاء مساحة العمل'));
     await tester.pumpAndSettle();
 
-    expect(find.text('هاتف ذكي تجريبي'), findsOneWidget);
-    expect(find.text('بيئة تجريبية'), findsOneWidget);
-  });
-
-  testWidgets('updates the point-of-sale cart counter', (tester) async {
-    await tester.pumpWidget(const SmartShopManagerApp());
-
-    await tester.tap(find.text('نقطة البيع'));
-    await tester.pumpAndSettle();
-    expect(find.text('السلة الحالية: 0 عنصر'), findsOneWidget);
-
-    await tester.tap(find.text('إضافة عنصر تجريبي'));
-    await tester.pump();
-
-    expect(find.text('السلة الحالية: 1 عنصر'), findsOneWidget);
+    expect(find.text('هذا الحقل مطلوب'), findsNWidgets(6));
   });
 }
