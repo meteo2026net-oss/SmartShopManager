@@ -398,6 +398,41 @@ class StoreRepository {
     });
   }
 
+  Future<List<Map<String, Object?>>> pendingSyncEvents({
+    int limit = 50,
+  }) async {
+    if (limit < 1 || limit > 500) {
+      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 500.');
+    }
+    final db = await _database.database;
+    return db.query(
+      'sync_outbox',
+      where: 'synced_at IS NULL',
+      whereArgs: const [],
+      orderBy: 'created_at ASC',
+      limit: limit,
+    );
+  }
+
+  Future<void> markSyncEventCompleted(String eventId) async {
+    final db = await _database.database;
+    await db.update(
+      'sync_outbox',
+      {'synced_at': DateTime.now().toUtc().toIso8601String(), 'last_error': null},
+      where: 'id = ?',
+      whereArgs: [eventId],
+    );
+  }
+
+  Future<void> markSyncEventFailed(String eventId, String error) async {
+    final db = await _database.database;
+    await db.rawUpdate(
+      'UPDATE sync_outbox SET attempt_count = attempt_count + 1, last_error = ? '
+      'WHERE id = ? AND synced_at IS NULL',
+      [error, eventId],
+    );
+  }
+
   Future<int> stockQuantity({
     required String warehouseId,
     required String productId,
