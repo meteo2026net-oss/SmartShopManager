@@ -5,7 +5,7 @@ class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
-  static const int schemaVersion = 3;
+  static const int schemaVersion = 4;
   Database? _database;
 
   Future<Database> get database async {
@@ -25,6 +25,7 @@ class AppDatabase {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createStockTransferSchema(db);
         if (oldVersion < 3) await _createContactSchema(db);
+        if (oldVersion < 4) await _createPurchaseSchema(db);
       },
     );
     _database = db;
@@ -112,6 +113,51 @@ class AppDatabase {
 
   Future<void> _createContactSchema(DatabaseExecutor db) async {
     for (final statement in _contactStatements) {
+      await db.execute(statement);
+    }
+  }
+  static const List<String> _purchaseStatements = [
+    '''CREATE TABLE purchase_orders (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      branch_id TEXT NOT NULL REFERENCES branches(id),
+      warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
+      supplier_id TEXT NOT NULL REFERENCES suppliers(id),
+      order_number TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('ordered', 'partially_received', 'received', 'cancelled')),
+      currency_code TEXT NOT NULL,
+      subtotal_minor INTEGER NOT NULL CHECK(subtotal_minor >= 0),
+      notes TEXT,
+      created_at TEXT NOT NULL,
+      created_by TEXT,
+      UNIQUE(company_id, order_number)
+    )''',
+    '''CREATE TABLE purchase_order_lines (
+      id TEXT PRIMARY KEY,
+      purchase_order_id TEXT NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+      product_id TEXT NOT NULL REFERENCES products(id),
+      quantity_ordered INTEGER NOT NULL CHECK(quantity_ordered > 0),
+      quantity_received INTEGER NOT NULL DEFAULT 0
+        CHECK(quantity_received >= 0 AND quantity_received <= quantity_ordered),
+      unit_cost_minor INTEGER NOT NULL CHECK(unit_cost_minor >= 0),
+      UNIQUE(purchase_order_id, product_id)
+    )''',
+    '''CREATE TABLE purchase_order_events (
+      id TEXT PRIMARY KEY,
+      purchase_order_id TEXT NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+      previous_status TEXT,
+      next_status TEXT NOT NULL,
+      note TEXT,
+      created_at TEXT NOT NULL,
+      created_by TEXT
+    )''',
+    'CREATE INDEX idx_purchase_orders_company_status ON purchase_orders(company_id, status, created_at)',
+    'CREATE INDEX idx_purchase_lines_order ON purchase_order_lines(purchase_order_id)',
+    'CREATE INDEX idx_purchase_events_order ON purchase_order_events(purchase_order_id, created_at)',
+  ];
+
+  Future<void> _createPurchaseSchema(DatabaseExecutor db) async {
+    for (final statement in _purchaseStatements) {
       await db.execute(statement);
     }
   }
@@ -244,6 +290,7 @@ class AppDatabase {
       )''',
       ..._stockTransferStatements,
       ..._contactStatements,
+      ..._purchaseStatements,
       'CREATE INDEX idx_products_company ON products(company_id, is_active)',
       'CREATE INDEX idx_stock_product_warehouse ON stock_movements(product_id, warehouse_id)',
       'CREATE INDEX idx_sales_branch_date ON sales(branch_id, created_at)',
