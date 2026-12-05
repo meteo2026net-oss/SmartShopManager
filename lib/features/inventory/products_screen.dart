@@ -177,7 +177,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 return Card(child: ListTile(
                   leading: CircleAvatar(child: Icon((product['track_serial'] as int? ?? 0) == 1 ? Icons.qr_code_2 : Icons.inventory_2_outlined)),
                   title: Text(product['name'].toString()),
-                  subtitle: Text('SKU: ${product['sku']} • ${product['barcode'] ?? '—'}\nسعر البيع: $price'),
+                  subtitle: Text('SKU: ${product['sku']} • ${product['barcode'] ?? '—'}\nسعر البيع: $price • الرصيد: ${product['stock_quantity'] ?? 0}'),
                   isThreeLine: true,
                   trailing: PopupMenuButton<String>(
                     onSelected: (value) { if (value == 'stock') _receiveStock(product); if (value == 'archive') _archive(product); },
