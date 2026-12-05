@@ -1,0 +1,175 @@
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+
+class AppDatabase {
+  AppDatabase._();
+
+  static final AppDatabase instance = AppDatabase._();
+  static const int schemaVersion = 1;
+  Database? _database;
+
+  Future<Database> get database async {
+    final current = _database;
+    if (current != null) return current;
+    final root = await getDatabasesPath();
+    final db = await openDatabase(
+      p.join(root, 'smart_shop_manager.db'),
+      version: schemaVersion,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        await db.execute('PRAGMA journal_mode = WAL');
+      },
+      onCreate: (db, version) async {
+        await _createSchema(db);
+      },
+    );
+    _database = db;
+    return db;
+  }
+
+  Future<void> close() async {
+    await _database?.close();
+    _database = null;
+  }
+
+  Future<void> _createSchema(Database db) async {
+    final statements = <String>[
+      '''CREATE TABLE companies (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        base_currency TEXT NOT NULL DEFAULT 'USD',
+        created_at TEXT NOT NULL,
+        is_active INTEGER NOT NULL DEFAULT 1
+      )''',
+      '''CREATE TABLE branches (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL REFERENCES companies(id),
+        name TEXT NOT NULL,
+        code TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(company_id, code)
+      )''',
+      '''CREATE TABLE app_users (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL REFERENCES companies(id),
+        display_name TEXT NOT NULL,
+        email TEXT,
+        role_code TEXT NOT NULL,
+        is_active INTEGER NOT NULL DEFAULT 1
+      )''',
+      '''CREATE TABLE products (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL REFERENCES companies(id),
+        sku TEXT NOT NULL,
+        name TEXT NOT NULL,
+        barcode TEXT,
+        unit_price_minor INTEGER NOT NULL DEFAULT 0,
+        cost_price_minor INTEGER NOT NULL DEFAULT 0,
+        track_serial INTEGER NOT NULL DEFAULT 0,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(company_id, sku)
+      )''',
+      '''CREATE TABLE warehouses (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL REFERENCES companies(id),
+        branch_id TEXT NOT NULL REFERENCES branches(id),
+        name TEXT NOT NULL,
+        code TEXT NOT NULL,
+        UNIQUE(branch_id, code)
+      )''',
+      '''CREATE TABLE stock_movements (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL REFERENCES companies(id),
+        branch_id TEXT NOT NULL REFERENCES branches(id),
+        warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
+        product_id TEXT NOT NULL REFERENCES products(id),
+        quantity_delta INTEGER NOT NULL,
+        movement_type TEXT NOT NULL,
+        reference_id TEXT,
+        occurred_at TEXT NOT NULL,
+        created_by TEXT
+      )''',
+      '''CREATE TABLE sales (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL REFERENCES companies(id),
+        branch_id TEXT NOT NULL REFERENCES branches(id),
+        invoice_number TEXT NOT NULL,
+        status TEXT NOT NULL,
+        subtotal_minor INTEGER NOT NULL,
+        discount_minor INTEGER NOT NULL DEFAULT 0,
+        total_minor INTEGER NOT NULL,
+        paid_minor INTEGER NOT NULL DEFAULT 0,
+        currency_code TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(company_id, invoice_number)
+      )''',
+      '''CREATE TABLE sale_lines (
+        id TEXT PRIMARY KEY,
+        sale_id TEXT NOT NULL REFERENCES sales(id),
+        product_id TEXT NOT NULL REFERENCES products(id),
+        quantity INTEGER NOT NULL CHECK(quantity > 0),
+        unit_price_minor INTEGER NOT NULL,
+        line_total_minor INTEGER NOT NULL
+      )''',
+      '''CREATE TABLE repair_orders (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL REFERENCES companies(id),
+        intake_branch_id TEXT NOT NULL REFERENCES branches(id),
+        ticket_number TEXT NOT NULL,
+        customer_name TEXT NOT NULL,
+        customer_phone TEXT,
+        device_description TEXT NOT NULL,
+        reported_issue TEXT NOT NULL,
+        status TEXT NOT NULL,
+        estimated_cost_minor INTEGER,
+        approved_at TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE(company_id, ticket_number)
+      )''',
+      '''CREATE TABLE repair_events (
+        id TEXT PRIMARY KEY,
+        repair_order_id TEXT NOT NULL REFERENCES repair_orders(id),
+        previous_status TEXT,
+        next_status TEXT NOT NULL,
+        note TEXT,
+        created_by TEXT,
+        created_at TEXT NOT NULL
+      )''',
+      '''CREATE TABLE sync_outbox (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        operation TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        UNIQUE(entity_type, entity_id, operation)
+      )''',
+      '''CREATE TABLE file_attachments (
+        id TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL REFERENCES companies(id),
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        local_path TEXT NOT NULL,
+        drive_file_id TEXT,
+        mime_type TEXT,
+        created_at TEXT NOT NULL,
+        sync_state TEXT NOT NULL DEFAULT 'pending'
+      )''',
+      'CREATE INDEX idx_products_company ON products(company_id, is_active)',
+      'CREATE INDEX idx_stock_product_warehouse ON stock_movements(product_id, warehouse_id)',
+      'CREATE INDEX idx_sales_branch_date ON sales(branch_id, created_at)',
+      'CREATE INDEX idx_repairs_branch_status ON repair_orders(intake_branch_id, status)',
+      'CREATE INDEX idx_sync_outbox_created ON sync_outbox(created_at)',
+      'CREATE INDEX idx_attachments_entity ON file_attachments(entity_type, entity_id)',
+    ];
+    await db.transaction((txn) async {
+      for (final statement in statements) {
+        await txn.execute(statement);
+      }
+    });
+  }
+}
