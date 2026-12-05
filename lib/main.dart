@@ -1,7 +1,11 @@
-// ignore_for_file: deprecated_member_use
+// Flutter 3.50 emits infos for the Material localization API used by this app.
+// Keep the initial UI migration isolated while the app's localization layer is updated.
+// ignore_for_file: deprecated_member_use, require_trailing_commas, prefer_interpolation_to_compose_strings
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'core/database/app_database.dart';
+import 'core/database/store_repository.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -10,261 +14,232 @@ void main() {
 
 class SmartShopManagerApp extends StatelessWidget {
   const SmartShopManagerApp({super.key});
-
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'SmartShopManager',
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('ar'),
-      supportedLocales: const [Locale('ar'), Locale('en')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF176B5B)),
-        scaffoldBackgroundColor: const Color(0xFFF5F7F6),
-        appBarTheme: const AppBarTheme(centerTitle: false),
-      ),
-      home: const DashboardScreen(),
-    );
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'SmartShopManager',
+    debugShowCheckedModeBanner: false,
+    locale: const Locale('ar'),
+    supportedLocales: const [Locale('ar'), Locale('en')],
+    localizationsDelegates: const [
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    theme: ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF176B5B)),
+      scaffoldBackgroundColor: const Color(0xFFF5F7F6),
+    ),
+    home: const _BootstrapScreen(),
+  );
+}
+
+class _BootstrapScreen extends StatefulWidget {
+  const _BootstrapScreen();
+  @override
+  State<_BootstrapScreen> createState() => _BootstrapScreenState();
+}
+
+class _BootstrapScreenState extends State<_BootstrapScreen> {
+  late Future<List<Map<String, Object?>>> _future;
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
   }
-}
-
-class DashboardScreen extends StatelessWidget {
-  const DashboardScreen({super.key});
-
-  static const modules = <_ModuleData>[
-    _ModuleData('نقطة البيع', 'الفواتير والمدفوعات', Icons.point_of_sale_rounded, _ModuleKind.sales),
-    _ModuleData('المخزون', 'المنتجات والجرد', Icons.inventory_2_outlined, _ModuleKind.inventory),
-    _ModuleData('الصيانة', 'طلبات الإصلاح والفنيون', Icons.build_circle_outlined, _ModuleKind.repairs),
-    _ModuleData('الفروع', 'إدارة مواقع الشركة', Icons.store_mall_directory_outlined, _ModuleKind.branches),
-    _ModuleData('المشتريات', 'الموردون والاستلام', Icons.shopping_cart_outlined, _ModuleKind.purchases),
-    _ModuleData('التقارير', 'الأداء والحسابات', Icons.bar_chart_rounded, _ModuleKind.reports),
-  ];
-
-  void _openModule(BuildContext context, _ModuleData module) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _ModuleScreen(module: module),
-      ),
-    );
+  Future<List<Map<String, Object?>>> _load() async {
+    final db = await AppDatabase.instance.database;
+    return db.query('companies', where: 'is_active = 1', orderBy: 'created_at', limit: 1);
   }
+  void _reload() => setState(() => _future = _load());
 
   @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('إدارة المتجر'),
-          actions: [
-            IconButton(
-              tooltip: 'الإشعارات',
-              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('لا توجد إشعارات جديدة')),
-              ),
-              icon: const Icon(Icons.notifications_none_rounded),
-            ),
-          ],
-        ),
-        body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF176B5B), Color(0xFF258C78)],
-                  ),
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'مرحباً بك في SmartShopManager',
-                      style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      'إدارة المبيعات والمخزون والصيانة من مكان واحد',
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 22),
-              const Text('الأقسام الرئيسية', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              GridView.builder(
-                itemCount: modules.length,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.35,
-                ),
-                itemBuilder: (context, index) => _ModuleTile(
-                  module: modules[index],
-                  onTap: () => _openModule(context, modules[index]),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Card(
-                child: ListTile(
-                  leading: Icon(Icons.cloud_outlined, color: Color(0xFF176B5B)),
-                  title: Text('النسخ الاحتياطي السحابي'),
-                  subtitle: Text('ربط Google Drive يتطلب إعداد OAuth وخدمة خلفية آمنة'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'وضع العرض الحالي يستخدم بيانات تجريبية؛ لم يتم ربط قاعدة بيانات بعد.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.black54, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-enum _ModuleKind { sales, inventory, repairs, branches, purchases, reports }
-
-class _ModuleData {
-  const _ModuleData(this.title, this.subtitle, this.icon, this.kind);
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final _ModuleKind kind;
-}
-
-class _ModuleTile extends StatelessWidget {
-  const _ModuleTile({required this.module, required this.onTap});
-  final _ModuleData module;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(module.icon, size: 28, color: const Color(0xFF176B5B)),
-              const SizedBox(height: 10),
-              Text(module.title, style: const TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 3),
-              Text(module.subtitle, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ModuleScreen extends StatefulWidget {
-  const _ModuleScreen({required this.module});
-  final _ModuleData module;
-
-  @override
-  State<_ModuleScreen> createState() => __ModuleScreenState();
-}
-
-class __ModuleScreenState extends State<_ModuleScreen> {
-  int _cartCount = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(title: Text(widget.module.title)),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _ModuleContent(
-              kind: widget.module.kind,
-              cartCount: _cartCount,
-              onAddToCart: () => setState(() => _cartCount++),
-            ),
-            const SizedBox(height: 18),
-            const Card(
-              child: ListTile(
-                leading: Icon(Icons.info_outline),
-                title: Text('بيئة تجريبية'),
-                subtitle: Text('المعلومات المعروضة أمثلة محلية وليست سجلات متجر حقيقية.'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ModuleContent extends StatelessWidget {
-  const _ModuleContent({required this.kind, required this.cartCount, required this.onAddToCart});
-  final _ModuleKind kind;
-  final int cartCount;
-  final VoidCallback onAddToCart;
-
-  @override
-  Widget build(BuildContext context) {
-    switch (kind) {
-      case _ModuleKind.sales:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('السلة الحالية: $cartCount عنصر', style: Theme.of(context).textTheme.titleLarge),
+  Widget build(BuildContext context) => FutureBuilder<List<Map<String, Object?>>>(
+    future: _future,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: Center(child: CircularProgressIndicator())));
+      }
+      if (snapshot.hasError) {
+        return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
+          body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('تعذر فتح قاعدة البيانات المحلية'),
             const SizedBox(height: 12),
-            const ListTile(title: Text('هاتف تجريبي'), subtitle: Text('مثال توضيحي — 250.00')),
-            FilledButton.icon(onPressed: onAddToCart, icon: const Icon(Icons.add_shopping_cart), label: const Text('إضافة عنصر تجريبي')),
-          ],
-        );
-      case _ModuleKind.inventory:
-        return const Column(
-          children: [
-            ListTile(leading: Icon(Icons.phone_android), title: Text('هاتف ذكي تجريبي'), subtitle: Text('SKU: DEMO-001 • رصيد توضيحي: 5')),
-            Divider(),
-            ListTile(leading: Icon(Icons.headphones), title: Text('سماعة تجريبية'), subtitle: Text('SKU: DEMO-002 • رصيد توضيحي: 12')),
-          ],
-        );
-      case _ModuleKind.repairs:
-        return const Column(
-          children: [
-            ListTile(leading: Icon(Icons.build_circle_outlined), title: Text('تذكرة صيانة تجريبية #R-1001'), subtitle: Text('هاتف — قيد الفحص')),
-            Divider(),
-            ListTile(leading: Icon(Icons.check_circle_outline), title: Text('تذكرة صيانة تجريبية #R-1002'), subtitle: Text('جاهز للتسليم')),
-          ],
-        );
-      case _ModuleKind.branches:
-        return const Column(
-          children: [
-            ListTile(leading: Icon(Icons.store), title: Text('الفرع الرئيسي'), subtitle: Text('BR-001 • مثال تجريبي')),
-            Divider(),
-            ListTile(leading: Icon(Icons.storefront), title: Text('فرع السوق'), subtitle: Text('BR-002 • مثال تجريبي')),
-          ],
-        );
-      case _ModuleKind.purchases:
-        return const ListTile(leading: Icon(Icons.local_shipping_outlined), title: Text('إدارة أوامر الشراء'), subtitle: Text('ستظهر أوامر الشراء والموردون بعد ربط قاعدة البيانات.'));
-      case _ModuleKind.reports:
-        return const ListTile(leading: Icon(Icons.analytics_outlined), title: Text('التقارير والتحليلات'), subtitle: Text('ستُحسب المؤشرات من المبيعات والمخزون الفعليين بعد تنفيذ الخدمات الخلفية.'));
+            Text(snapshot.error.toString(), textAlign: TextAlign.center),
+            FilledButton(onPressed: _reload, child: const Text('إعادة المحاولة')),
+          ])),
+        ));
+      }
+      final rows = snapshot.data ?? [];
+      if (rows.isEmpty) return OnboardingScreen(onCreated: _reload);
+      return _DashboardScreen(company: rows.first);
+    },
+  );
+}
+
+class OnboardingScreen extends StatefulWidget {
+  const OnboardingScreen({required this.onCreated, super.key});
+  final VoidCallback onCreated;
+  @override
+  State<OnboardingScreen> createState() => OnboardingScreenState();
+}
+
+class OnboardingScreenState extends State<OnboardingScreen> {
+  final _form = GlobalKey<FormState>();
+  final _company = TextEditingController();
+  final _branch = TextEditingController(text: 'الفرع الرئيسي');
+  final _branchCode = TextEditingController(text: 'MAIN');
+  final _warehouse = TextEditingController(text: 'المستودع الرئيسي');
+  final _warehouseCode = TextEditingController(text: 'MAIN-WH');
+  final _currency = TextEditingController(text: 'USD');
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _company.dispose(); _branch.dispose(); _branchCode.dispose();
+    _warehouse.dispose(); _warehouseCode.dispose(); _currency.dispose();
+    super.dispose();
+  }
+
+  String? _required(String? value) => value == null || value.trim().isEmpty ? 'هذا الحقل مطلوب' : null;
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      await StoreRepository().createInitialWorkspace(
+        companyName: _company.text,
+        branchName: _branch.text,
+        branchCode: _branchCode.text,
+        warehouseName: _warehouse.text,
+        warehouseCode: _warehouseCode.text,
+        currencyCode: _currency.text,
+      );
+      if (mounted) widget.onCreated();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر حفظ الإعداد: ' + error.toString())));
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
+
+  Widget _field(String label, TextEditingController controller, {String? helper}) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextFormField(
+      controller: controller,
+      validator: _required,
+      textInputAction: TextInputAction.next,
+      decoration: InputDecoration(labelText: label, helperText: helper, border: const OutlineInputBorder()),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+    textDirection: TextDirection.rtl,
+    child: Scaffold(
+      appBar: AppBar(title: const Text('إعداد المتجر لأول مرة')),
+      body: SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
+        const Icon(Icons.storefront_rounded, size: 52, color: Color(0xFF176B5B)),
+        const SizedBox(height: 12),
+        Text('إعداد نشاطك التجاري', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 6),
+        const Text('أنشئ الشركة والفرع والمستودع الأول محلياً ضمن معاملة واحدة.'),
+        const SizedBox(height: 20),
+        Form(key: _form, child: Column(children: [
+          _field('اسم الشركة أو المتجر', _company),
+          _field('اسم الفرع الأول', _branch),
+          _field('رمز الفرع', _branchCode),
+          _field('اسم المستودع الأول', _warehouse),
+          _field('رمز المستودع', _warehouseCode),
+          _field('رمز العملة (3 أحرف)', _currency, helper: 'مثال: USD أو GBP'),
+        ])),
+        FilledButton.icon(
+          onPressed: _saving ? null : _submit,
+          icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_circle_outline),
+          label: Text(_saving ? 'جارٍ الحفظ...' : 'إنشاء مساحة العمل'),
+        ),
+        const SizedBox(height: 12),
+        const Text('التهيئة محلية على هذا الجهاز؛ لم يتم تفعيل تسجيل الدخول أو الخادم أو المزامنة السحابية.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+      ])),
+    ),
+  );
+}
+
+class _DashboardScreen extends StatelessWidget {
+  const _DashboardScreen({required this.company});
+  final Map<String, Object?> company;
+  static const _modules = <(String, String, IconData)>[
+    ('المبيعات', 'الفواتير ونقطة البيع', Icons.point_of_sale_rounded),
+    ('المنتجات والمخزون', 'الأصناف والأرصدة والجرد', Icons.inventory_2_outlined),
+    ('العملاء', 'دليل العملاء', Icons.people_alt_outlined),
+    ('الموردون والمشتريات', 'التوريد واستلام البضائع', Icons.local_shipping_outlined),
+    ('الصيانة', 'طلبات الإصلاح والفنيون', Icons.build_circle_outlined),
+    ('الفروع', 'الفروع والمستودعات والتحويلات', Icons.store_mall_directory_outlined),
+    ('الحسابات', 'الصناديق والمدفوعات والمصروفات', Icons.account_balance_wallet_outlined),
+    ('التقارير', 'مؤشرات النشاط والتقارير', Icons.bar_chart_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+    textDirection: TextDirection.rtl,
+    child: Scaffold(
+      appBar: AppBar(title: const Text('SmartShopManager')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF176B5B), Color(0xFF258C78)]),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('مساحة العمل النشطة', style: TextStyle(color: Colors.white70)),
+            const SizedBox(height: 6),
+            Text(company['name'].toString(), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
+            Text('العملة: ' + (company['base_currency']?.toString() ?? '—'), style: const TextStyle(color: Colors.white70)),
+          ]),
+        ),
+        const SizedBox(height: 20),
+        Text('أقسام النظام', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        GridView.builder(
+          itemCount: _modules.length,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.25),
+          itemBuilder: (context, index) {
+            final item = _modules[index];
+            return Card(clipBehavior: Clip.antiAlias, child: InkWell(
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _ModulePlaceholder(title: item.$1, description: item.$2))),
+              child: Padding(padding: const EdgeInsets.all(14), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center,
+                children: [Icon(item.$3, size: 30, color: const Color(0xFF176B5B)), const SizedBox(height: 10), Text(item.$1, style: const TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 4), Text(item.$2, style: const TextStyle(fontSize: 11, color: Colors.black54))],
+              )),
+            ));
+          },
+        ),
+        const Card(child: ListTile(leading: Icon(Icons.cloud_off_outlined), title: Text('التشغيل الحالي محلي'), subtitle: Text('الخادم المركزي والحسابات والمزامنة والنسخ السحابي لم تُفعّل بعد.'))),
+      ]),
+    ),
+  );
+}
+
+class _ModulePlaceholder extends StatelessWidget {
+  const _ModulePlaceholder({required this.title, required this.description});
+  final String title;
+  final String description;
+  @override
+  Widget build(BuildContext context) => Directionality(
+    textDirection: TextDirection.rtl,
+    child: Scaffold(appBar: AppBar(title: Text(title)), body: Center(
+      child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.construction_rounded, size: 48),
+        const SizedBox(height: 12),
+        Text(title, style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        Text(description, textAlign: TextAlign.center),
+        const SizedBox(height: 12),
+        const Text('هذه الشاشة لم تُربط بعد بعمليات قاعدة البيانات.', textAlign: TextAlign.center),
+      ])),
+    )),
+  );
 }
