@@ -78,7 +78,7 @@ class _BootstrapScreenState extends State<_BootstrapScreen> {
 }
 
 class OnboardingScreen extends StatefulWidget {
-  const OnboardingScreen({required this.onCreated});
+  const OnboardingScreen({required this.onCreated, super.key});
   final VoidCallback onCreated;
   @override
   State<OnboardingScreen> createState() => OnboardingScreenState();
