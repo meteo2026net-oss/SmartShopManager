@@ -179,7 +179,7 @@ class _ModuleTile extends StatelessWidget {
 }
 
 class _ModuleScreen extends StatefulWidget {
-  const _ModuleScreen({super.key, required this.module});
+  const _ModuleScreen({required this.module});
   final _ModuleData module;
 
   @override
