@@ -5,7 +5,7 @@ class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
-  static const int schemaVersion = 1;
+  static const int schemaVersion = 2;
   Database? _database;
 
   Future<Database> get database async {
@@ -22,6 +22,9 @@ class AppDatabase {
       onCreate: (db, version) async {
         await _createSchema(db);
       },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) await _createStockTransferSchema(db);
+      },
     );
     _database = db;
     return db;
@@ -30,6 +33,51 @@ class AppDatabase {
   Future<void> close() async {
     await _database?.close();
     _database = null;
+  }
+
+  static const List<String> _stockTransferStatements = [
+    '''CREATE TABLE stock_transfers (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      source_branch_id TEXT NOT NULL REFERENCES branches(id),
+      destination_branch_id TEXT NOT NULL REFERENCES branches(id),
+      source_warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
+      destination_warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
+      status TEXT NOT NULL,
+      notes TEXT,
+      created_at TEXT NOT NULL,
+      approved_at TEXT,
+      dispatched_at TEXT,
+      completed_at TEXT,
+      created_by TEXT,
+      CHECK(source_branch_id <> destination_branch_id)
+    )''',
+    '''CREATE TABLE stock_transfer_lines (
+      id TEXT PRIMARY KEY,
+      transfer_id TEXT NOT NULL REFERENCES stock_transfers(id) ON DELETE CASCADE,
+      product_id TEXT NOT NULL REFERENCES products(id),
+      quantity_sent INTEGER NOT NULL CHECK(quantity_sent > 0),
+      quantity_received INTEGER NOT NULL DEFAULT 0
+        CHECK(quantity_received >= 0 AND quantity_received <= quantity_sent)
+    )''',
+    '''CREATE TABLE stock_transfer_events (
+      id TEXT PRIMARY KEY,
+      transfer_id TEXT NOT NULL REFERENCES stock_transfers(id) ON DELETE CASCADE,
+      previous_status TEXT,
+      next_status TEXT NOT NULL,
+      note TEXT,
+      created_at TEXT NOT NULL,
+      created_by TEXT
+    )''',
+    'CREATE INDEX idx_stock_transfers_company_status ON stock_transfers(company_id, status)',
+    'CREATE INDEX idx_stock_transfer_lines_transfer ON stock_transfer_lines(transfer_id)',
+    'CREATE INDEX idx_stock_transfer_events_transfer ON stock_transfer_events(transfer_id, created_at)',
+  ];
+
+  Future<void> _createStockTransferSchema(DatabaseExecutor db) async {
+    for (final statement in _stockTransferStatements) {
+      await db.execute(statement);
+    }
   }
 
   Future<void> _createSchema(Database db) async {
@@ -159,6 +207,7 @@ class AppDatabase {
         created_at TEXT NOT NULL,
         sync_state TEXT NOT NULL DEFAULT 'pending'
       )''',
+      ..._stockTransferStatements,
       'CREATE INDEX idx_products_company ON products(company_id, is_active)',
       'CREATE INDEX idx_stock_product_warehouse ON stock_movements(product_id, warehouse_id)',
       'CREATE INDEX idx_sales_branch_date ON sales(branch_id, created_at)',
