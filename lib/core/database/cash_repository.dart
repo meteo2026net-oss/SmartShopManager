@@ -41,6 +41,12 @@ class CashRepository {
     });
   }
 
+  Future<List<Map<String, Object?>>> listBranches(String companyId) async {
+    if (companyId.trim().isEmpty) throw ArgumentError.value(companyId, 'companyId');
+    final db = await _database.database;
+    return db.query('branches', where: 'company_id = ? AND is_active = 1', whereArgs: [companyId], orderBy: 'name COLLATE NOCASE');
+  }
+
   Future<List<Map<String, Object?>>> listAccounts({required String companyId, String? branchId}) async {
     if (companyId.trim().isEmpty) throw ArgumentError.value(companyId, 'companyId');
     final db = await _database.database;
