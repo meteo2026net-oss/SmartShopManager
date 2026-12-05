@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import 'app_database.dart';
@@ -282,7 +283,7 @@ class PurchaseOrdersRepository {
   }
 
   Future<void> _recordEvent(
-    dynamic txn, {
+    DatabaseExecutor txn, {
     required String orderId,
     String? previousStatus,
     required String nextStatus,
