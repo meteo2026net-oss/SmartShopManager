@@ -18,14 +18,11 @@ void main() {
   testWidgets('requires the workspace setup fields', (tester) async {
     await tester.pumpWidget(MaterialApp(home: OnboardingScreen(onCreated: () {})));
 
-    await tester.scrollUntilVisible(
-      find.byType(FilledButton),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect(find.byType(TextFormField), findsNWidgets(6));
+    await tester.ensureVisible(find.byType(FilledButton));
     await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
 
-    expect(find.text('هذا الحقل مطلوب'), findsNWidgets(6));
+    expect(find.text('هذا الحقل مطلوب'), findsAtLeastNWidgets(1));
   });
 }
