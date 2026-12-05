@@ -34,6 +34,12 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
   void _refresh() => setState(() => _contacts = _load());
 
+  Future<void> _refreshAndWait() async {
+    final future = _load();
+    setState(() => _contacts = future);
+    await future;
+  }
+
   Future<void> _addContact() async {
     final key = GlobalKey<FormState>();
     final name = TextEditingController();
@@ -170,7 +176,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
               }).toList();
               if (rows.isEmpty) return Center(child: Text(q.isEmpty ? 'لا توجد بيانات بعد. أضف أول جهة اتصال.' : 'لا توجد نتائج مطابقة.'));
               return RefreshIndicator(
-                onRefresh: () async { _refresh(); },
+                onRefresh: _refreshAndWait,
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
                   itemCount: rows.length,
