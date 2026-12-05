@@ -110,7 +110,7 @@ class _CashScreenState extends State<CashScreen> {
           content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
             DropdownButtonFormField<String>(
               value: accountId, decoration: const InputDecoration(labelText: 'الصندوق / الحساب'),
-              items: accounts.map((a) => DropdownMenuItem(value: a['id']! as String, child: Text('${a['name']} — ${a['branch_id']}'))).toList(),
+              items: accounts.map((a) => DropdownMenuItem(value: a['id']! as String, child: Text('${a['name']} — ${a['branch_name']}'))).toList(),
               onChanged: (v) { if (v != null) setDialogState(() => accountId = v); },
             ),
             const SizedBox(height: 10),
