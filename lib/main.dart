@@ -12,6 +12,7 @@ import 'features/purchases/purchases_screen.dart';
 import 'features/sales/sales_screen.dart';
 import 'features/repairs/repairs_screen.dart';
 import 'features/branches/branches_screen.dart';
+import 'features/reports/reports_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -234,6 +235,9 @@ class _DashboardScreen extends StatelessWidget {
                 }
                 if (index == 6) {
                   return BranchesScreen(companyId: company['id']! as String);
+                }
+                if (index == 8) {
+                  return ReportsScreen(companyId: company['id']! as String, currencyCode: company['base_currency']?.toString() ?? 'USD');
                 }
                 return _ModulePlaceholder(title: item.$1, description: item.$2);
               })),
