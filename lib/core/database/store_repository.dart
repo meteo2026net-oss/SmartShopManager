@@ -23,6 +23,65 @@ class StoreRepository {
   final AppDatabase _database;
   static const _uuid = Uuid();
 
+  /// Creates the first company, branch, and warehouse atomically.
+  /// The setup events are written to the local outbox in the same transaction.
+  Future<Map<String, String>> createInitialWorkspace({
+    required String companyName,
+    required String branchName,
+    required String branchCode,
+    required String warehouseName,
+    required String warehouseCode,
+    required String currencyCode,
+  }) async {
+    final values = [companyName, branchName, branchCode, warehouseName, warehouseCode, currencyCode];
+    if (values.any((value) => value.trim().isEmpty) || currencyCode.trim().length != 3) {
+      throw ArgumentError('Company, branch, warehouse, and currency fields are required.');
+    }
+    final companyId = _uuid.v4();
+    final branchId = _uuid.v4();
+    final warehouseId = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      await txn.insert('companies', {
+        'id': companyId,
+        'name': companyName.trim(),
+        'base_currency': currencyCode.trim().toUpperCase(),
+        'created_at': now,
+      });
+      await txn.insert('branches', {
+        'id': branchId,
+        'company_id': companyId,
+        'name': branchName.trim(),
+        'code': branchCode.trim().toUpperCase(),
+        'created_at': now,
+      });
+      await txn.insert('warehouses', {
+        'id': warehouseId,
+        'company_id': companyId,
+        'branch_id': branchId,
+        'name': warehouseName.trim(),
+        'code': warehouseCode.trim().toUpperCase(),
+      });
+      for (final event in [
+        {'type': 'company', 'id': companyId, 'payload': {'name': companyName.trim(), 'currency': currencyCode.trim().toUpperCase()}},
+        {'type': 'branch', 'id': branchId, 'payload': {'name': branchName.trim(), 'code': branchCode.trim().toUpperCase()}},
+        {'type': 'warehouse', 'id': warehouseId, 'payload': {'name': warehouseName.trim(), 'code': warehouseCode.trim().toUpperCase(), 'branchId': branchId}},
+      ]) {
+        await txn.insert('sync_outbox', {
+          'id': _uuid.v4(),
+          'company_id': companyId,
+          'entity_type': event['type'],
+          'entity_id': event['id'],
+          'operation': 'create',
+          'payload_json': jsonEncode(event['payload']),
+          'created_at': now,
+        });
+      }
+    });
+    return {'companyId': companyId, 'branchId': branchId, 'warehouseId': warehouseId};
+  }
+
   Future<void> createCompany({
     required String id,
     required String name,
