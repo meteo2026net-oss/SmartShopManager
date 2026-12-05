@@ -246,8 +246,9 @@ class StoreRepository {
         [warehouseId, companyId, branchId, productId, companyId],
       );
       if (rows.isEmpty) throw StateError('Warehouse, branch, or product mismatch.');
+      final movementId = _uuid.v4();
       await txn.insert('stock_movements', {
-        'id': _uuid.v4(),
+        'id': movementId,
         'company_id': companyId,
         'branch_id': branchId,
         'warehouse_id': warehouseId,
@@ -261,7 +262,7 @@ class StoreRepository {
         'id': _uuid.v4(),
         'company_id': companyId,
         'entity_type': 'stock_movement',
-        'entity_id': referenceId,
+        'entity_id': movementId,
         'operation': 'create',
         'payload_json': jsonEncode({
           'referenceId': referenceId,
