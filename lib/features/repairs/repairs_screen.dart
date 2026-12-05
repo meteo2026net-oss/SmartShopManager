@@ -1,7 +1,6 @@
 // ignore_for_file: deprecated_member_use, require_trailing_commas, curly_braces_in_flow_control_structures
 
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/database/products_repository.dart';
 import '../../core/database/store_repository.dart';
