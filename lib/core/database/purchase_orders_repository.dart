@@ -46,10 +46,12 @@ class PurchaseOrdersRepository {
     }
     final productIds = lines.map((line) => line.productId).toSet();
     if (productIds.length != lines.length ||
-        lines.any((line) =>
-            line.productId.trim().isEmpty ||
-            line.quantity <= 0 ||
-            line.unitCostMinor < 0)) {
+        lines.any(
+          (line) =>
+              line.productId.trim().isEmpty ||
+              line.quantity <= 0 ||
+              line.unitCostMinor < 0,
+        )) {
       throw ArgumentError('Order lines must have unique products, positive quantities, and non-negative costs.');
     }
 
