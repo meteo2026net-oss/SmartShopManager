@@ -15,6 +15,16 @@ void main() {
       );
     });
 
+    test('rejects malformed currency codes before database access', () async {
+      await expectLater(
+        repository.createAccount(
+          id: 'account-1', companyId: 'company-1', branchId: 'branch-1',
+          name: 'Till', accountType: 'cash', currencyCode: 'US',
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('rejects negative opening balance before database access', () async {
       await expectLater(
         repository.createAccount(
