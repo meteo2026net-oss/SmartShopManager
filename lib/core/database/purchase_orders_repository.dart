@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
-import 'app_database.dart';
 import '../../features/purchases/purchase_order_policy.dart';
+import 'app_database.dart';
 
 class PurchaseOrderLineDraft {
   const PurchaseOrderLineDraft({
@@ -308,7 +308,7 @@ class PurchaseOrdersRepository {
   }
 
   Future<void> _enqueue(
-    dynamic txn,
+    DatabaseExecutor txn,
     String companyId,
     String orderId,
     String operation,
