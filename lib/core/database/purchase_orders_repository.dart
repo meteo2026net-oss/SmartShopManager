@@ -92,7 +92,7 @@ class PurchaseOrdersRepository {
         'supplier_id': supplierId,
         'order_number': orderNumber.trim(),
         'status': 'ordered',
-        'currency_code': currencyCode.toUpperCase(),
+        'currency_code': currencyCode.trim().toUpperCase(),
         'subtotal_minor': subtotalMinor,
         'notes': _clean(notes),
         'created_at': now,
@@ -103,7 +103,7 @@ class PurchaseOrdersRepository {
         await txn.insert('purchase_order_lines', {
           'id': _uuid.v4(),
           'purchase_order_id': id.trim(),
-          'product_id': line.productId,
+          'product_id': line.productId.trim(),
           'quantity_ordered': line.quantity,
           'quantity_received': 0,
           'unit_cost_minor': line.unitCostMinor,
