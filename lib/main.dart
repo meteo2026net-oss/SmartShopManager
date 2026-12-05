@@ -71,20 +71,20 @@ class _BootstrapScreenState extends State<_BootstrapScreen> {
         ));
       }
       final rows = snapshot.data ?? [];
-      if (rows.isEmpty) return _OnboardingScreen(onCreated: _reload);
+      if (rows.isEmpty) return OnboardingScreen(onCreated: _reload);
       return _DashboardScreen(company: rows.first);
     },
   );
 }
 
-class _OnboardingScreen extends StatefulWidget {
-  const _OnboardingScreen({required this.onCreated});
+class OnboardingScreen extends StatefulWidget {
+  const OnboardingScreen({required this.onCreated});
   final VoidCallback onCreated;
   @override
-  State<_OnboardingScreen> createState() => _OnboardingScreenState();
+  State<OnboardingScreen> createState() => OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<_OnboardingScreen> {
+class OnboardingScreenState extends State<OnboardingScreen> {
   final _form = GlobalKey<FormState>();
   final _company = TextEditingController();
   final _branch = TextEditingController(text: 'الفرع الرئيسي');
