@@ -225,6 +225,178 @@ class StoreRepository {
     return saleId;
   }
 
+  Future<void> recordStockReceipt({
+    required String companyId,
+    required String branchId,
+    required String warehouseId,
+    required String productId,
+    required int quantity,
+    required String referenceId,
+  }) async {
+    if (quantity <= 0) throw ArgumentError('Receipt quantity must be positive.');
+    final db = await _database.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final rows = await txn.rawQuery(
+        'SELECT w.id FROM warehouses w '
+        'JOIN products p ON p.company_id = w.company_id '
+        'JOIN branches b ON b.id = w.branch_id '
+        'WHERE w.id = ? AND w.company_id = ? AND w.branch_id = ? '
+        'AND p.id = ? AND p.company_id = ? AND b.is_active = 1',
+        [warehouseId, companyId, branchId, productId, companyId],
+      );
+      if (rows.isEmpty) throw StateError('Warehouse, branch, or product mismatch.');
+      await txn.insert('stock_movements', {
+        'id': _uuid.v4(),
+        'company_id': companyId,
+        'branch_id': branchId,
+        'warehouse_id': warehouseId,
+        'product_id': productId,
+        'quantity_delta': quantity,
+        'movement_type': 'receipt',
+        'reference_id': referenceId,
+        'occurred_at': now,
+      });
+      await txn.insert('sync_outbox', {
+        'id': _uuid.v4(),
+        'company_id': companyId,
+        'entity_type': 'stock_movement',
+        'entity_id': referenceId,
+        'operation': 'create',
+        'payload_json': jsonEncode({
+          'referenceId': referenceId,
+          'productId': productId,
+          'quantity': quantity,
+        }),
+        'created_at': now,
+      });
+    });
+  }
+
+  Future<String> createRepairOrder({
+    required String companyId,
+    required String intakeBranchId,
+    required String ticketNumber,
+    required String customerName,
+    required String deviceDescription,
+    required String reportedIssue,
+    String? customerPhone,
+  }) async {
+    final db = await _database.database;
+    final id = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final branch = await txn.query(
+        'branches',
+        columns: ['id'],
+        where: 'id = ? AND company_id = ? AND is_active = 1',
+        whereArgs: [intakeBranchId, companyId],
+        limit: 1,
+      );
+      if (branch.isEmpty) throw StateError('Intake branch is not available.');
+      await txn.insert('repair_orders', {
+        'id': id,
+        'company_id': companyId,
+        'intake_branch_id': intakeBranchId,
+        'ticket_number': ticketNumber.trim(),
+        'customer_name': customerName.trim(),
+        'customer_phone': customerPhone?.trim(),
+        'device_description': deviceDescription.trim(),
+        'reported_issue': reportedIssue.trim(),
+        'status': 'received',
+        'created_at': now,
+      });
+      await txn.insert('repair_events', {
+        'id': _uuid.v4(),
+        'repair_order_id': id,
+        'next_status': 'received',
+        'note': 'تم تسجيل الجهاز للاستلام',
+        'created_at': now,
+      });
+      await txn.insert('sync_outbox', {
+        'id': _uuid.v4(),
+        'company_id': companyId,
+        'entity_type': 'repair_order',
+        'entity_id': id,
+        'operation': 'create',
+        'payload_json': jsonEncode({'repairOrderId': id, 'ticketNumber': ticketNumber}),
+        'created_at': now,
+      });
+    });
+    return id;
+  }
+
+  Future<void> transitionRepairOrder({
+    required String companyId,
+    required String repairOrderId,
+    required String nextStatus,
+    String? note,
+    bool customerApproved = false,
+    String? changedBy,
+  }) async {
+    const transitions = <String, Set<String>>{
+      'received': {'diagnosing', 'cancelled'},
+      'diagnosing': {'waitingForApproval', 'waitingForParts', 'inProgress', 'cancelled'},
+      'waitingForApproval': {'inProgress', 'waitingForParts', 'cancelled'},
+      'waitingForParts': {'inProgress', 'cancelled'},
+      'inProgress': {'qualityCheck'},
+      'qualityCheck': {'inProgress', 'readyForPickup'},
+      'readyForPickup': {'delivered'},
+      'delivered': {},
+      'cancelled': {},
+    };
+    final db = await _database.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'repair_orders',
+        columns: ['status'],
+        where: 'id = ? AND company_id = ?',
+        whereArgs: [repairOrderId, companyId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Repair order not found.');
+      final current = rows.first['status'] as String;
+      if (!(transitions[current]?.contains(nextStatus) ?? false)) {
+        throw StateError('Invalid repair status transition: $current -> $nextStatus');
+      }
+      if (current == 'waitingForApproval' &&
+          nextStatus == 'inProgress' &&
+          !customerApproved) {
+        throw StateError('Customer approval is required before repair work.');
+      }
+      await txn.update(
+        'repair_orders',
+        {'status': nextStatus, if (customerApproved) 'approved_at': now},
+        where: 'id = ? AND company_id = ?',
+        whereArgs: [repairOrderId, companyId],
+      );
+      await txn.insert('repair_events', {
+        'id': _uuid.v4(),
+        'repair_order_id': repairOrderId,
+        'previous_status': current,
+        'next_status': nextStatus,
+        'note': note,
+        'created_by': changedBy,
+        'created_at': now,
+      });
+      await txn.insert('sync_outbox', {
+        'id': _uuid.v4(),
+        'company_id': companyId,
+        'entity_type': 'repair_order',
+        'entity_id': repairOrderId,
+        'operation': 'update',
+        'payload_json': jsonEncode({
+          'repairOrderId': repairOrderId,
+          'previousStatus': current,
+          'nextStatus': nextStatus,
+          'customerApproved': customerApproved,
+        }),
+        'created_at': now,
+      });
+    });
+  }
+
   Future<int> stockQuantity({
     required String warehouseId,
     required String productId,
