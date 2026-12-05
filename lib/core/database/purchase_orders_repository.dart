@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import 'app_database.dart';
+import '../../features/purchases/purchase_order_policy.dart';
 
 class PurchaseOrderLineDraft {
   const PurchaseOrderLineDraft({
@@ -148,7 +149,7 @@ class PurchaseOrdersRepository {
       if (orders.isEmpty) throw StateError('Purchase order not found in this company.');
       final order = orders.first;
       final currentStatus = order['status'] as String;
-      if (currentStatus != 'ordered' && currentStatus != 'partially_received') {
+      if (!canReceivePurchaseOrderStatus(currentStatus)) {
         throw StateError('This purchase order cannot receive more goods.');
       }
 
@@ -168,7 +169,11 @@ class PurchaseOrdersRepository {
         }
         final nextReceived =
             (line['quantity_received'] as int) + entry.value;
-        if (nextReceived > (line['quantity_ordered'] as int)) {
+        if (!isValidPurchaseReceipt(
+          quantityOrdered: line['quantity_ordered'] as int,
+          quantityAlreadyReceived: line['quantity_received'] as int,
+          quantityReceivedNow: entry.value,
+        )) {
           throw StateError('Received quantity cannot exceed the ordered quantity.');
         }
 
@@ -217,11 +222,11 @@ class PurchaseOrdersRepository {
       final anyReceived = refreshed.any(
         (line) => (line['quantity_received'] as int) > 0,
       );
-      resultingStatus = allReceived
-          ? 'received'
-          : anyReceived
-              ? 'partially_received'
-              : currentStatus;
+      resultingStatus = resolvePurchaseOrderStatus(
+        allLinesReceived: allReceived,
+        anyLineReceived: anyReceived,
+        currentStatus: currentStatus,
+      );
 
       if (resultingStatus != currentStatus) {
         await txn.update(
