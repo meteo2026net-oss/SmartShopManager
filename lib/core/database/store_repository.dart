@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
@@ -124,6 +126,26 @@ class StoreRepository {
       );
       if (warehouse.isEmpty) throw StateError('Warehouse does not belong to branch.');
 
+      final quantitiesByProduct = <String, int>{};
+      for (final line in lines) {
+        quantitiesByProduct.update(
+          line.productId,
+          (quantity) => quantity + line.quantity,
+          ifAbsent: () => line.quantity,
+        );
+      }
+      for (final entry in quantitiesByProduct.entries) {
+        final stockRows = await txn.rawQuery(
+          'SELECT COALESCE(SUM(quantity_delta), 0) AS quantity '
+          'FROM stock_movements WHERE warehouse_id = ? AND product_id = ?',
+          [warehouseId, entry.key],
+        );
+        final available = (stockRows.first['quantity'] as int?) ?? 0;
+        if (available < entry.value) {
+          throw StateError('Insufficient stock for product: ${entry.key}');
+        }
+      }
+
       var subtotalMinor = 0;
       for (final line in lines) {
         if (line.quantity <= 0 || line.unitPriceMinor < 0) {
@@ -138,15 +160,6 @@ class StoreRepository {
         );
         if (product.isEmpty) throw StateError('Product is not available in company.');
 
-        final stockRows = await txn.rawQuery(
-          'SELECT COALESCE(SUM(quantity_delta), 0) AS quantity '
-          'FROM stock_movements WHERE warehouse_id = ? AND product_id = ?',
-          [warehouseId, line.productId],
-        );
-        final available = (stockRows.first['quantity'] as int?) ?? 0;
-        if (available < line.quantity) {
-          throw StateError('Insufficient stock for product: ${line.productId}');
-        }
         subtotalMinor += line.quantity * line.unitPriceMinor;
       }
 
@@ -201,7 +214,10 @@ class StoreRepository {
         'entity_type': 'sale',
         'entity_id': saleId,
         'operation': 'create',
-        'payload_json': '{"saleId":"$saleId","invoiceNumber":"$invoiceNumber"}',
+        'payload_json': jsonEncode({
+          'saleId': saleId,
+          'invoiceNumber': invoiceNumber,
+        }),
         'created_at': now,
       });
     });
