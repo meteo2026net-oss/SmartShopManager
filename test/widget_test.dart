@@ -21,7 +21,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.byType(FilledButton),
       250,
-      scrollable: find.byType(Scrollable),
+      scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
