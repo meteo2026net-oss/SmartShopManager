@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/database/app_database.dart';
 import 'core/database/store_repository.dart';
 import 'features/contacts/contacts_screen.dart';
+import 'features/finance/cash_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -213,6 +214,9 @@ class _DashboardScreen extends StatelessWidget {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) {
                 if (index == 2 || index == 3) {
                   return ContactsScreen(companyId: company['id']! as String, isSupplier: index == 3);
+                }
+                if (index == 6) {
+                  return CashScreen(companyId: company['id']! as String, currencyCode: company['base_currency']?.toString() ?? 'USD');
                 }
                 return _ModulePlaceholder(title: item.$1, description: item.$2);
               })),
