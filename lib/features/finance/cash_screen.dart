@@ -3,7 +3,6 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/database/cash_repository.dart';
-import '../../core/database/products_repository.dart';
 
 class CashScreen extends StatefulWidget {
   const CashScreen({required this.companyId, required this.currencyCode, super.key});
@@ -15,7 +14,6 @@ class CashScreen extends StatefulWidget {
 
 class _CashScreenState extends State<CashScreen> {
   final _cash = CashRepository();
-  final _catalog = ProductsRepository();
   late Future<List<Map<String, Object?>>> _accounts;
   late Future<List<Map<String, Object?>>> _transactions;
 
@@ -32,7 +30,7 @@ class _CashScreenState extends State<CashScreen> {
   }
 
   Future<void> _addAccount() async {
-    final branches = await _catalog.listBranches(widget.companyId);
+    final branches = await _cash.listBranches(widget.companyId);
     if (!mounted) return;
     if (branches.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أضف فرعاً قبل إنشاء صندوق أو حساب بنكي')));
