@@ -22,7 +22,9 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('إنشاء مساحة العمل'),
       200,
-      scrollable: find.byType(ListView),
+      scrollable: find.byWidgetPredicate(
+        (widget) => widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      ).first,
     );
     await tester.tap(find.text('إنشاء مساحة العمل'));
     await tester.pumpAndSettle();
