@@ -43,8 +43,15 @@ class ProductsRepository {
   }
 
   Future<List<Map<String, Object?>>> list(String companyId) async {
+    if (companyId.trim().isEmpty) throw ArgumentError.value(companyId, 'companyId');
     final db = await _database.database;
-    return db.query('products', where: 'company_id = ? AND is_active = 1', whereArgs: [companyId], orderBy: 'name COLLATE NOCASE ASC');
+    return db.rawQuery(
+      'SELECT p.*, COALESCE((SELECT SUM(sm.quantity_delta) FROM stock_movements sm '
+      'WHERE sm.product_id = p.id AND sm.company_id = p.company_id), 0) AS stock_quantity '
+      'FROM products p WHERE p.company_id = ? AND p.is_active = 1 '
+      'ORDER BY p.name COLLATE NOCASE ASC',
+      [companyId],
+    );
   }
 
   Future<void> archive({required String companyId, required String productId}) async {
