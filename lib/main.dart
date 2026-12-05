@@ -1,3 +1,7 @@
+// Flutter 3.50 emits infos for the Material localization API used by this app.
+// Keep the initial UI migration isolated while the app's localization layer is updated.
+// ignore_for_file: deprecated_member_use, require_trailing_commas, prefer_interpolation_to_compose_strings
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/database/app_database.dart';
