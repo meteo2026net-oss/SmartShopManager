@@ -49,7 +49,7 @@ class DashboardScreen extends StatelessWidget {
   void _openModule(BuildContext context, _ModuleData module) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ModuleScreen(module: module),
+        builder: (_) => _ModuleScreen(module: module),
       ),
     );
   }
@@ -178,15 +178,15 @@ class _ModuleTile extends StatelessWidget {
   }
 }
 
-class ModuleScreen extends StatefulWidget {
-  const ModuleScreen({super.key, required this.module});
+class _ModuleScreen extends StatefulWidget {
+  const _ModuleScreen({super.key, required this.module});
   final _ModuleData module;
 
   @override
-  State<ModuleScreen> createState() => _ModuleScreenState();
+  State<_ModuleScreen> createState() => __ModuleScreenState();
 }
 
-class _ModuleScreenState extends State<ModuleScreen> {
+class __ModuleScreenState extends State<_ModuleScreen> {
   int _cartCount = 0;
 
   @override
