@@ -101,6 +101,9 @@ class StoreRepository {
     required int paidMinor,
   }) async {
     if (lines.isEmpty) throw ArgumentError('A sale needs at least one line.');
+    if (invoiceNumber.trim().isEmpty || currencyCode.trim().length != 3) {
+      throw ArgumentError('Invoice number and a three-letter currency are required.');
+    }
     if (discountMinor < 0 || paidMinor < 0) {
       throw ArgumentError('Discount and payment cannot be negative.');
     }
@@ -153,12 +156,16 @@ class StoreRepository {
         }
         final product = await txn.query(
           'products',
-          columns: ['id'],
+          columns: ['id', 'unit_price_minor'],
           where: 'id = ? AND company_id = ? AND is_active = 1',
           whereArgs: [line.productId, companyId],
           limit: 1,
         );
         if (product.isEmpty) throw StateError('Product is not available in company.');
+        final catalogPrice = product.first['unit_price_minor'] as int;
+        if (line.unitPriceMinor != catalogPrice) {
+          throw StateError('Sale price differs from the company catalog price.');
+        }
 
         subtotalMinor += line.quantity * line.unitPriceMinor;
       }
@@ -233,7 +240,9 @@ class StoreRepository {
     required int quantity,
     required String referenceId,
   }) async {
-    if (quantity <= 0) throw ArgumentError('Receipt quantity must be positive.');
+    if (quantity <= 0 || referenceId.trim().isEmpty) {
+      throw ArgumentError('A positive quantity and reference are required.');
+    }
     final db = await _database.database;
     final now = DateTime.now().toUtc().toIso8601String();
     await db.transaction((txn) async {
@@ -283,6 +292,10 @@ class StoreRepository {
     required String reportedIssue,
     String? customerPhone,
   }) async {
+    if (ticketNumber.trim().isEmpty || customerName.trim().isEmpty ||
+        deviceDescription.trim().isEmpty || reportedIssue.trim().isEmpty) {
+      throw ArgumentError('Ticket, customer, device, and issue are required.');
+    }
     final db = await _database.database;
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
