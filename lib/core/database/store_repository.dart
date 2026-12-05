@@ -53,6 +53,80 @@ class StoreRepository {
     });
   }
 
+  Future<void> createWarehouse({
+    required String id,
+    required String companyId,
+    required String branchId,
+    required String name,
+    required String code,
+  }) async {
+    if (id.trim().isEmpty ||
+        companyId.trim().isEmpty ||
+        branchId.trim().isEmpty ||
+        name.trim().isEmpty ||
+        code.trim().isEmpty) {
+      throw ArgumentError('Warehouse identity, branch, name, and code are required.');
+    }
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      final branch = await txn.query(
+        'branches',
+        columns: ['id'],
+        where: 'id = ? AND company_id = ? AND is_active = 1',
+        whereArgs: [branchId, companyId],
+        limit: 1,
+      );
+      if (branch.isEmpty) throw StateError('Warehouse branch is not active in this company.');
+      await txn.insert('warehouses', {
+        'id': id.trim(),
+        'company_id': companyId,
+        'branch_id': branchId,
+        'name': name.trim(),
+        'code': code.trim().toUpperCase(),
+      });
+    });
+  }
+
+  Future<List<Map<String, Object?>>> listWarehouses({
+    required String companyId,
+    String? branchId,
+  }) async {
+    final db = await _database.database;
+    return db.query(
+      'warehouses',
+      where: branchId == null
+          ? 'company_id = ?'
+          : 'company_id = ? AND branch_id = ?',
+      whereArgs: branchId == null ? [companyId] : [companyId, branchId],
+      orderBy: 'name COLLATE NOCASE',
+    );
+  }
+
+  Future<List<Map<String, Object?>>> listStockBalances({
+    required String companyId,
+    String? warehouseId,
+  }) async {
+    final db = await _database.database;
+    final filters = <String>['m.company_id = ?'];
+    final args = <Object?>[companyId];
+    if (warehouseId != null) {
+      filters.add('m.warehouse_id = ?');
+      args.add(warehouseId);
+    }
+    return db.rawQuery(
+      'SELECT p.id AS product_id, p.sku, p.name AS product_name, '
+      'w.id AS warehouse_id, w.name AS warehouse_name, '
+      'COALESCE(SUM(m.quantity_delta), 0) AS quantity '
+      'FROM stock_movements m '
+      'JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id '
+      'JOIN warehouses w ON w.id = m.warehouse_id AND w.company_id = m.company_id '
+      'WHERE ${filters.join(' AND ')} '
+      'GROUP BY p.id, p.sku, p.name, w.id, w.name '
+      'ORDER BY p.name COLLATE NOCASE',
+      args,
+    );
+  }
+
   Future<void> createProduct({
     required String id,
     required String companyId,
