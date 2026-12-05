@@ -26,13 +26,6 @@ class SmartShopManagerApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF176B5B)),
         scaffoldBackgroundColor: const Color(0xFFF5F7F6),
         appBarTheme: const AppBarTheme(centerTitle: false),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          color: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-        ),
       ),
       home: const DashboardScreen(),
     );
