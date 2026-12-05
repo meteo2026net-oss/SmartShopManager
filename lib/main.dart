@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/database/app_database.dart';
 import 'core/database/store_repository.dart';
+import 'features/contacts/contacts_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -209,7 +210,12 @@ class _DashboardScreen extends StatelessWidget {
           itemBuilder: (context, index) {
             final item = _modules[index];
             return Card(clipBehavior: Clip.antiAlias, child: InkWell(
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _ModulePlaceholder(title: item.$1, description: item.$2))),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) {
+                if (index == 2 || index == 3) {
+                  return ContactsScreen(companyId: company['id']! as String, isSupplier: index == 3);
+                }
+                return _ModulePlaceholder(title: item.$1, description: item.$2);
+              })),
               child: Padding(padding: const EdgeInsets.all(14), child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center,
                 children: [Icon(item.$3, size: 30, color: const Color(0xFF176B5B)), const SizedBox(height: 10), Text(item.$1, style: const TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 4), Text(item.$2, style: const TextStyle(fontSize: 11, color: Colors.black54))],
