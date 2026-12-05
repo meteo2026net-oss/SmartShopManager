@@ -102,13 +102,36 @@ class StoreRepository {
     required String name,
     required String code,
   }) async {
+    if ([id, companyId, name, code].any((value) => value.trim().isEmpty)) {
+      throw ArgumentError('Branch id, company, name, and code are required.');
+    }
     final db = await _database.database;
-    await db.insert('branches', {
-      'id': id,
-      'company_id': companyId,
-      'name': name.trim(),
-      'code': code.trim().toUpperCase(),
-      'created_at': DateTime.now().toUtc().toIso8601String(),
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final company = await txn.query(
+        'companies',
+        columns: ['id'],
+        where: 'id = ? AND is_active = 1',
+        whereArgs: [companyId],
+        limit: 1,
+      );
+      if (company.isEmpty) throw StateError('Company is not active.');
+      await txn.insert('branches', {
+        'id': id.trim(),
+        'company_id': companyId,
+        'name': name.trim(),
+        'code': code.trim().toUpperCase(),
+        'created_at': now,
+      });
+      await txn.insert('sync_outbox', {
+        'id': _uuid.v4(),
+        'company_id': companyId,
+        'entity_type': 'branch',
+        'entity_id': id.trim(),
+        'operation': 'create',
+        'payload_json': jsonEncode({'name': name.trim(), 'code': code.trim().toUpperCase()}),
+        'created_at': now,
+      });
     });
   }
 
@@ -142,6 +165,15 @@ class StoreRepository {
         'branch_id': branchId,
         'name': name.trim(),
         'code': code.trim().toUpperCase(),
+      });
+      await txn.insert('sync_outbox', {
+        'id': _uuid.v4(),
+        'company_id': companyId,
+        'entity_type': 'warehouse',
+        'entity_id': id.trim(),
+        'operation': 'create',
+        'payload_json': jsonEncode({'name': name.trim(), 'code': code.trim().toUpperCase(), 'branchId': branchId}),
+        'created_at': DateTime.now().toUtc().toIso8601String(),
       });
     });
   }
