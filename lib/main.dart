@@ -9,6 +9,7 @@ import 'core/database/store_repository.dart';
 import 'features/contacts/contacts_screen.dart';
 import 'features/inventory/products_screen.dart';
 import 'features/purchases/purchases_screen.dart';
+import 'features/sales/sales_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -214,6 +215,9 @@ class _DashboardScreen extends StatelessWidget {
             final item = _modules[index];
             return Card(clipBehavior: Clip.antiAlias, child: InkWell(
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) {
+                if (index == 0) {
+                  return SalesScreen(companyId: company['id']! as String, currencyCode: company['base_currency']?.toString() ?? 'USD');
+                }
                 if (index == 1) {
                   return ProductsScreen(companyId: company['id']! as String);
                 }
