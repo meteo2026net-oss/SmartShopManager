@@ -543,6 +543,17 @@ class StoreRepository {
     });
   }
 
+  Future<List<Map<String, Object?>>> listRepairOrders({required String companyId}) async {
+    if (companyId.trim().isEmpty) throw ArgumentError.value(companyId, 'companyId');
+    final db = await _database.database;
+    return db.query(
+      'repair_orders',
+      where: 'company_id = ?',
+      whereArgs: [companyId],
+      orderBy: 'created_at DESC',
+    );
+  }
+
   Future<List<Map<String, Object?>>> pendingSyncEvents({
     int limit = 50,
   }) async {
