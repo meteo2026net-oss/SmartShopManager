@@ -19,8 +19,12 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: OnboardingScreen(onCreated: () {})));
 
     expect(find.byType(TextFormField), findsNWidgets(6));
-    await tester.ensureVisible(find.byType(FilledButton));
-    await tester.tap(find.byType(FilledButton));
+    await tester.scrollUntilVisible(
+      find.text('إنشاء مساحة العمل'),
+      200,
+      scrollable: find.byType(ListView),
+    );
+    await tester.tap(find.text('إنشاء مساحة العمل'));
     await tester.pumpAndSettle();
 
     expect(find.text('هذا الحقل مطلوب'), findsAtLeastNWidgets(1));
