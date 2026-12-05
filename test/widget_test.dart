@@ -18,7 +18,12 @@ void main() {
   testWidgets('requires the workspace setup fields', (tester) async {
     await tester.pumpWidget(MaterialApp(home: OnboardingScreen(onCreated: () {})));
 
-    await tester.tap(find.text('إنشاء مساحة العمل'));
+    await tester.scrollUntilVisible(
+      find.byType(FilledButton),
+      250,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
 
     expect(find.text('هذا الحقل مطلوب'), findsNWidgets(6));
