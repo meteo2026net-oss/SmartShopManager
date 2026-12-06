@@ -145,7 +145,7 @@ class StockTransferRepository {
               .map((entry) => {
                     'productId': entry.key,
                     'quantity': entry.value,
-                  })
+                  },)
               .toList(growable: false),
         },
       );
@@ -353,7 +353,7 @@ class StockTransferRepository {
               .map((entry) => {
                     'productId': entry.key,
                     'quantity': entry.value,
-                  })
+                  },)
               .toList(growable: false),
         },
       );
