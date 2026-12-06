@@ -140,7 +140,7 @@ def create_stock_transfer(
         Warehouse.id == payload.destination_warehouse_id, Warehouse.company_id == company_id,
         Warehouse.branch_id == payload.destination_branch_id,
     ))
-    if None in (source_branch, destination_branch, source, destination):
+    if source_branch is None or destination_branch is None or source is None or destination is None:
         raise HTTPException(status_code=404, detail="Both active branches and their warehouses must belong to this company")
     quantities: dict[uuid.UUID, int] = {}
     for line in payload.lines:
@@ -213,7 +213,8 @@ def change_stock_transfer_status(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user), db: Session = Depends(get_db),
 ):
-    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
+    allowed_roles = {"owner", "admin", "manager"} if payload.status in {"approved", "cancelled"} else {"owner", "admin", "manager", "stock_clerk"}
+    require_company_membership(company_id, user, db, allowed_roles)
     key = _validate_key(idempotency_key)
     endpoint = f"POST:/companies/{company_id}/stock/transfers/lifecycle/{transfer_id}/status"
     digest = _hash(payload)
