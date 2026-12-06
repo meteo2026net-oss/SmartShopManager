@@ -632,6 +632,27 @@ void main() {
     api.close();
   });
 
+  test('RemoteOperationsRepository returns live branches when cache storage fails', () async {
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => http.Response(
+        jsonEncode({'items': [{'id': 'branch-live', 'name': 'Live branch'}]}),
+        200,
+      )),
+    );
+    final repository = RemoteOperationsRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        throw StateError('local database unavailable');
+      },
+    );
+
+    final branches = await repository.branches('company-1');
+
+    expect(branches.single['id'], 'branch-live');
+    api.close();
+  });
+
 
 }
 
