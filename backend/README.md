@@ -85,7 +85,7 @@ Migration `0005_sale_warehouse` adds the optional warehouse reference to sales; 
 - `POST /api/v1/cash-accounts` creates a cash/bank account. Its currency must match the company's base currency.
 - `GET /api/v1/cash-accounts` lists active accounts; `GET /api/v1/cash-accounts/balances` derives each balance from the cash transaction ledger.
 - `POST /api/v1/cash-transactions` records a positive amount as incoming (`in`) or outgoing (`out`). Payment methods are cash, card, bank, or other. Company-scoped idempotency keys protect retries.
-- An incoming transaction linked to a sale must reference a posted invoice with a customer. The sale row is locked and the receipt is rejected if it exceeds the outstanding invoice amount. Invoice receipts inherit the invoice customer.
+- An incoming transaction linked to a sale must reference a posted invoice with a customer. The sale row is locked and the receipt is rejected if it exceeds the outstanding invoice amount. Invoice receipts inherit the invoice customer. Outgoing transactions lock the cash account and are rejected if they exceed its available balance.
 - `GET /api/v1/cash-transactions` returns recent history and can be filtered by account or invoice.
 - `GET /api/v1/customer-balances` derives posted invoice totals, received amounts, and remaining customer balances.
 - Migration `0006_cash_ledger` adds cash accounts and a tenant-isolated transaction ledger with PostgreSQL RLS.
