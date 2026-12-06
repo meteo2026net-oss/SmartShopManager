@@ -83,6 +83,12 @@ def test_cross_branch_transfer_requires_approval_and_supports_partial_receipts()
     replay = client.post(create_url, headers=create_headers, json=create_payload)
     assert replay.status_code == 201
     assert replay.json() == created.json()
+    mismatched_replay = client.post(
+        create_url,
+        headers=create_headers,
+        json={**create_payload, "notes": "Changed payload"},
+    )
+    assert mismatched_replay.status_code == 409
 
     returned_to_draft = client.post(
         f"{create_url}/{transfer_id}/status",
@@ -143,6 +149,9 @@ def test_cross_branch_transfer_requires_approval_and_supports_partial_receipts()
 
     detail = client.get(f"{create_url}/{transfer_id}", headers=headers)
     assert detail.status_code == 200, detail.text
+    listed = client.get(create_url, headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert any(item["id"] == transfer_id for item in listed.json())
     assert detail.json()["lines"][0]["quantity_received"] == 5
     assert [event["next_status"] for event in detail.json()["events"]] == [
         "pending_approval", "draft", "pending_approval", "approved", "dispatched",
