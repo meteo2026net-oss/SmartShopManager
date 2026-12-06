@@ -1,0 +1,165 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import 'accounting_repository.dart';
+
+class AccountingScreen extends StatefulWidget {
+  const AccountingScreen({
+    required this.companyId,
+    required this.repository,
+    this.currencyCode = 'GBP',
+    super.key,
+  });
+
+  final String companyId;
+  final String currencyCode;
+  final AccountingRepository repository;
+
+  @override
+  State<AccountingScreen> createState() => _AccountingScreenState();
+}
+
+class _AccountingScreenState extends State<AccountingScreen> {
+  late Future<_AccountingData> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<_AccountingData> _load() async {
+    final values = await Future.wait([
+      widget.repository.accounts(widget.companyId),
+      widget.repository.trialBalance(widget.companyId),
+      widget.repository.journalEntries(widget.companyId),
+    ]);
+    return _AccountingData(
+      accounts: values[0] as List<Map<String, dynamic>>,
+      trial: values[1] as Map<String, dynamic>,
+      entries: values[2] as List<Map<String, dynamic>>,
+    );
+  }
+
+  void _refresh() => setState(() => _future = _load());
+
+  String _money(dynamic minor) => NumberFormat.currency(name: widget.currencyCode)
+      .format((minor as num? ?? 0).toDouble() / 100);
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('المحاسبة'),
+            actions: [
+              IconButton(
+                onPressed: _refresh,
+                icon: const Icon(Icons.refresh),
+                tooltip: 'تحديث',
+              ),
+            ],
+          ),
+          body: FutureBuilder<_AccountingData>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(
+                  child: Text('تعذر تحميل الحسابات: ' + snapshot.error.toString()),
+                );
+              }
+              final data = snapshot.data!;
+              final trial = data.trial;
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('ميزان المراجعة',
+                              style: Theme.of(context).textTheme.titleLarge),
+                          const SizedBox(height: 12),
+                          _totalRow('إجمالي المدين',
+                              _money(trial['total_debit_minor'])),
+                          _totalRow('إجمالي الدائن',
+                              _money(trial['total_credit_minor'])),
+                          const SizedBox(height: 8),
+                          Chip(
+                            label: Text(trial['is_balanced'] == true
+                                ? 'الميزان متوازن'
+                                : 'يوجد فرق'),
+                            avatar: Icon(
+                              trial['is_balanced'] == true
+                                  ? Icons.check_circle
+                                  : Icons.warning,
+                              size: 18,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('دليل الحسابات',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  for (final account in data.accounts)
+                    ListTile(
+                      dense: true,
+                      title: Text(account['code'].toString() +
+                          ' - ' +
+                          account['name'].toString()),
+                      subtitle: Text(account['account_type'].toString()),
+                    ),
+                  const Divider(),
+                  Text('آخر القيود',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  if (data.entries.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('لا توجد قيود مرحّلة بعد'),
+                    ),
+                  for (final entry in data.entries)
+                    ListTile(
+                      leading: const Icon(Icons.receipt_long_outlined),
+                      title: Text(entry['entry_number'].toString() +
+                          ' · ' +
+                          entry['description'].toString()),
+                      subtitle: Text(_money(entry['total_debit_minor'])),
+                      trailing: const Icon(Icons.verified_outlined),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+  Widget _totalRow(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+          ],
+        ),
+      );
+}
+
+class _AccountingData {
+  const _AccountingData({
+    required this.accounts,
+    required this.trial,
+    required this.entries,
+  });
+
+  final List<Map<String, dynamic>> accounts;
+  final Map<String, dynamic> trial;
+  final List<Map<String, dynamic>> entries;
+}
