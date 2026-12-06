@@ -610,6 +610,168 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     }
   }
 
+  Future<void> _adjustStock(_OperationsData data) async {
+    if (data.products.isEmpty || data.warehouses.isEmpty) return;
+    final quantity = TextEditingController();
+    final reason = TextEditingController();
+    var productId = data.products.first['id'].toString();
+    var warehouseId = data.warehouses.first['id'].toString();
+    final values = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => Directionality(
+          textDirection: widgets.TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('تسوية رصيد المخزون'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: productId,
+                  decoration: const InputDecoration(labelText: 'المنتج'),
+                  items: data.products.map((p) => DropdownMenuItem(
+                    value: p['id'].toString(), child: Text(p['name'].toString()),
+                  )).toList(),
+                  onChanged: (v) => setDialogState(() => productId = v ?? productId),
+                ),
+                DropdownButtonFormField<String>(
+                  value: warehouseId,
+                  decoration: const InputDecoration(labelText: 'المستودع'),
+                  items: data.warehouses.map((w) => DropdownMenuItem(
+                    value: w['id'].toString(), child: Text(w['name'].toString()),
+                  )).toList(),
+                  onChanged: (v) => setDialogState(() => warehouseId = v ?? warehouseId),
+                ),
+                TextField(controller: quantity, keyboardType: const TextInputType.numberWithOptions(signed: true), decoration: const InputDecoration(labelText: 'فرق الكمية (+ أو -)')),
+                TextField(controller: reason, decoration: const InputDecoration(labelText: 'سبب التسوية')),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+              FilledButton(
+                onPressed: () {
+                  final delta = int.tryParse(quantity.text.trim());
+                  if (delta != null && delta != 0 && reason.text.trim().length >= 3) {
+                    Navigator.pop(dialogContext, {
+                      'product': productId, 'warehouse': warehouseId,
+                      'delta': delta.toString(), 'reason': reason.text.trim(),
+                    });
+                  }
+                },
+                child: const Text('اعتماد التسوية'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    quantity.dispose();
+    reason.dispose();
+    if (values == null || !mounted) return;
+    final warehouse = data.warehouses.firstWhere((w) => w['id'].toString() == values['warehouse']);
+    try {
+      await widget.repository.adjustStock(
+        widget.companyId,
+        branchId: warehouse['branch_id'].toString(),
+        warehouseId: values['warehouse']!,
+        productId: values['product']!,
+        quantityDelta: int.parse(values['delta']!),
+        reason: values['reason']!,
+      );
+      if (mounted) {
+        _refresh();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم اعتماد تسوية المخزون')));
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذرت التسوية: ' + error.toString())));
+    }
+  }
+
+  Future<void> _transferStock(_OperationsData data) async {
+    if (data.products.isEmpty || data.warehouses.length < 2) return;
+    final quantity = TextEditingController(text: '1');
+    var productId = data.products.first['id'].toString();
+    var sourceId = data.warehouses.first['id'].toString();
+    var destinationId = data.warehouses.last['id'].toString();
+    final values = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => Directionality(
+          textDirection: widgets.TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('تحويل مخزون بين المستودعات'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: productId,
+                  decoration: const InputDecoration(labelText: 'المنتج'),
+                  items: data.products.map((p) => DropdownMenuItem(
+                    value: p['id'].toString(), child: Text(p['name'].toString()),
+                  )).toList(),
+                  onChanged: (v) => setDialogState(() => productId = v ?? productId),
+                ),
+                DropdownButtonFormField<String>(
+                  value: sourceId,
+                  decoration: const InputDecoration(labelText: 'من مستودع'),
+                  items: data.warehouses.map((w) => DropdownMenuItem(
+                    value: w['id'].toString(), child: Text(w['name'].toString()),
+                  )).toList(),
+                  onChanged: (v) => setDialogState(() => sourceId = v ?? sourceId),
+                ),
+                DropdownButtonFormField<String>(
+                  value: destinationId,
+                  decoration: const InputDecoration(labelText: 'إلى مستودع'),
+                  items: data.warehouses.map((w) => DropdownMenuItem(
+                    value: w['id'].toString(), child: Text(w['name'].toString()),
+                  )).toList(),
+                  onChanged: (v) => setDialogState(() => destinationId = v ?? destinationId),
+                ),
+                TextField(controller: quantity, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكمية')),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+              FilledButton(
+                onPressed: () {
+                  final count = int.tryParse(quantity.text.trim());
+                  final source = data.warehouses.firstWhere((w) => w['id'].toString() == sourceId);
+                  final destination = data.warehouses.firstWhere((w) => w['id'].toString() == destinationId);
+                  if (count != null && count > 0 && sourceId != destinationId &&
+                      source['branch_id'].toString() == destination['branch_id'].toString()) {
+                    Navigator.pop(dialogContext, {
+                      'product': productId, 'source': sourceId, 'destination': destinationId,
+                      'branch': source['branch_id'].toString(), 'quantity': count.toString(),
+                    });
+                  }
+                },
+                child: const Text('تنفيذ التحويل'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    quantity.dispose();
+    if (values == null || !mounted) return;
+    try {
+      await widget.repository.transferStock(
+        widget.companyId,
+        branchId: values['branch']!,
+        sourceWarehouseId: values['source']!,
+        destinationWarehouseId: values['destination']!,
+        productId: values['product']!,
+        quantity: int.parse(values['quantity']!),
+      );
+      if (mounted) {
+        _refresh();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحويل المخزون بنجاح')));
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر التحويل: ' + error.toString())));
+    }
+  }
+
   Widget _inventoryList(_OperationsData data) {
     final productNames = {
       for (final product in data.products) product['id'].toString(): product['name'].toString(),
@@ -623,6 +785,18 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         Row(
           children: [
             Expanded(child: Text('أرصدة المخزون حسب المستودع', style: Theme.of(context).textTheme.titleLarge)),
+            OutlinedButton.icon(
+              onPressed: () => _adjustStock(data),
+              icon: const Icon(Icons.tune),
+              label: const Text('تسوية'),
+            ),
+            const SizedBox(width: 6),
+            OutlinedButton.icon(
+              onPressed: () => _transferStock(data),
+              icon: const Icon(Icons.swap_horiz),
+              label: const Text('تحويل'),
+            ),
+            const SizedBox(width: 6),
             OutlinedButton.icon(
               onPressed: _addBranch,
               icon: const Icon(Icons.store_mall_directory_outlined),
