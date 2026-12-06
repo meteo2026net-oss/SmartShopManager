@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, DateTime, ForeignKey, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -20,10 +20,10 @@ class SalesInvoice(Base):
     warehouse_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("warehouses.id"))
     invoice_number: Mapped[str] = mapped_column(String(80), nullable=False)
     customer_name: Mapped[str | None] = mapped_column(String(160))
-    subtotal_minor: Mapped[int] = mapped_column(Integer, nullable=False)
-    discount_minor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    total_minor: Mapped[int] = mapped_column(Integer, nullable=False)
-    paid_minor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    subtotal_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    discount_minor: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    total_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    paid_minor: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="unpaid", nullable=False)
     created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -34,9 +34,9 @@ class SalesInvoiceLine(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     invoice_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("sales_invoices.id", ondelete="CASCADE"), index=True)
     product_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("products.id"))
-    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
-    unit_price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
-    line_total_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    unit_price_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    line_total_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
 class InvoicePayment(Base):
@@ -44,7 +44,7 @@ class InvoicePayment(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     company_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("companies.id"), index=True)
     invoice_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("sales_invoices.id", ondelete="CASCADE"), index=True)
-    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     method: Mapped[str] = mapped_column(String(24), nullable=False)
     reference: Mapped[str | None] = mapped_column(String(120))
     received_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id"))
@@ -70,9 +70,9 @@ class PurchaseOrderLine(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     order_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("purchase_orders.id", ondelete="CASCADE"), index=True)
     product_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("products.id"))
-    ordered_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
-    received_quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    unit_cost_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    ordered_quantity: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    received_quantity: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    unit_cost_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
 class OperatingExpense(Base):
@@ -82,7 +82,7 @@ class OperatingExpense(Base):
     branch_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("branches.id"))
     category: Mapped[str] = mapped_column(String(60), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
-    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     payment_method: Mapped[str] = mapped_column(String(24), nullable=False)
     created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
