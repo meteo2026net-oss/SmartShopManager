@@ -463,6 +463,37 @@ void main() {
     },
   );
 
+  test('stock adjustment sender maps signed quantity and stable key', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/stock/adjustments');
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'branch_id': 'branch-1',
+        'warehouse_id': 'warehouse-1',
+        'product_id': 'product-1',
+        'quantity_delta': -2,
+        'reason': 'Damaged goods',
+      });
+      return http.Response(jsonEncode({'balance': 3}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final result = await CashOutboxSender(api)(
+      entry(
+        entityType: 'stock_adjustment',
+        payload: {
+          'branchId': 'branch-1',
+          'warehouseId': 'warehouse-1',
+          'productId': 'product-1',
+          'quantityDelta': -2,
+          'reason': 'Damaged goods',
+        },
+      ),
+    );
+    expect(result['balance'], 3);
+    api.close();
+  });
+
   test('sales return sender forwards stable key and maps return lines', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
