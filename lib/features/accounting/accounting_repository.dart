@@ -50,6 +50,21 @@ class AccountingRepository {
     );
   }
 
+  Future<Map<String, dynamic>> reverseJournalEntry(
+    String companyId, {
+    required String entryId,
+    required String reversalEntryNumber,
+    required String reason,
+  }) {
+    return _api.post(
+      '/api/v1/companies/$companyId/accounting/journal/$entryId/reverse',
+      body: {
+        'reversal_entry_number': reversalEntryNumber.trim(),
+        'reason': reason.trim(),
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> trialBalance(String companyId) {
     return _api.get('/api/v1/companies/$companyId/accounting/trial-balance');
   }
