@@ -1,4 +1,4 @@
-// ignore_for_file: require_trailing_commas
+// ignore_for_file: deprecated_member_use, require_trailing_commas
 
 import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart' as widgets;
