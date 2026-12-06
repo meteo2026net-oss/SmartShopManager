@@ -324,3 +324,84 @@ def test_cash_receipt_invoice_balance_and_cash_account_ledger(client):
     assert customer_balance.json()[0]["invoiced_minor"] == 10000
     assert customer_balance.json()[0]["received_minor"] == 5000
     assert customer_balance.json()[0]["balance_minor"] == 5000
+
+
+def test_purchase_partial_receiving_is_atomic_and_idempotent(client):
+    headers, company_id = create_workspace(client, "purchase-ledger@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    supplier = client.post("/api/v1/contacts", headers=scoped, json={
+        "contact_type": "supplier", "name": "Parts Supplier"
+    })
+    product = client.post("/api/v1/products", headers=scoped, json={
+        "sku": "PURCHASE-PHONE", "name": "Purchase phone",
+        "unit_price_minor": 10000, "cost_price_minor": 6000,
+    })
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json={
+        "code": "PURCHASE-WH", "name": "Purchase warehouse"
+    })
+    assert supplier.status_code == 201
+    assert product.status_code == 201
+    assert warehouse.status_code == 201
+    order = client.post("/api/v1/purchases", headers=scoped, json={
+        "order_number": "PO-0001",
+        "supplier_id": supplier.json()["id"],
+        "warehouse_id": warehouse.json()["id"],
+        "lines": [{"product_id": product.json()["id"], "quantity_ordered_milli": 3000}],
+    })
+    assert order.status_code == 201
+    assert order.json()["status"] == "ordered"
+    line_id = order.json()["lines"][0]["id"]
+    first_receipt = {
+        "idempotency_key": "po-0001-receipt-1",
+        "lines": [{"purchase_line_id": line_id, "quantity_milli": 1000}],
+    }
+    partial = client.post(f"/api/v1/purchases/{order.json()['id']}/receive", headers=scoped, json=first_receipt)
+    assert partial.status_code == 200
+    assert partial.json()["status"] == "partial"
+    repeated = client.post(f"/api/v1/purchases/{order.json()['id']}/receive", headers=scoped, json=first_receipt)
+    assert repeated.status_code == 200
+    assert repeated.json()["lines"][0]["quantity_received_milli"] == 1000
+    conflict = client.post(f"/api/v1/purchases/{order.json()['id']}/receive", headers=scoped, json={
+        "idempotency_key": "po-0001-receipt-1",
+        "lines": [{"purchase_line_id": line_id, "quantity_milli": 2000}],
+    })
+    assert conflict.status_code == 409
+    final_receipt = client.post(f"/api/v1/purchases/{order.json()['id']}/receive", headers=scoped, json={
+        "idempotency_key": "po-0001-receipt-2",
+        "lines": [{"purchase_line_id": line_id, "quantity_milli": 2000}],
+    })
+    assert final_receipt.status_code == 200
+    assert final_receipt.json()["status"] == "received"
+    assert final_receipt.json()["lines"][0]["quantity_received_milli"] == 3000
+    balances = client.get("/api/v1/inventory/balances", headers=scoped)
+    assert balances.json()[0]["quantity_milli"] == 3000
+    movements = client.get("/api/v1/inventory/movements", headers=scoped)
+    assert len(movements.json()) == 2
+    over_receive = client.post(f"/api/v1/purchases/{order.json()['id']}/receive", headers=scoped, json={
+        "idempotency_key": "po-0001-receipt-3",
+        "lines": [{"purchase_line_id": line_id, "quantity_milli": 1000}],
+    })
+    assert over_receive.status_code == 409
+
+
+def test_purchase_orders_reject_cross_company_supplier_and_warehouse(client):
+    first_headers, first_company = create_workspace(client, "purchase-first@example.com")
+    first_scope = {**first_headers, "X-Company-ID": first_company}
+    supplier = client.post("/api/v1/contacts", headers=first_scope, json={
+        "contact_type": "supplier", "name": "Private supplier"
+    })
+    warehouse = client.post("/api/v1/warehouses", headers=first_scope, json={
+        "code": "PRIVATE-WH", "name": "Private warehouse"
+    })
+    product = client.post("/api/v1/products", headers=first_scope, json={
+        "sku": "PRIVATE-ITEM", "name": "Private item"
+    })
+    second_headers, second_company = create_workspace(client, "purchase-second@example.com")
+    second_scope = {**second_headers, "X-Company-ID": second_company}
+    response = client.post("/api/v1/purchases", headers=second_scope, json={
+        "order_number": "PO-OTHER",
+        "supplier_id": supplier.json()["id"],
+        "warehouse_id": warehouse.json()["id"],
+        "lines": [{"product_id": product.json()["id"], "quantity_ordered_milli": 1000}],
+    })
+    assert response.status_code == 422
