@@ -24,16 +24,20 @@ class CommerceRepository {
     String? customerName,
     String? idempotencyKey,
   }) {
-    return _api.post('/api/v1/companies/$companyId/sales', idempotencyKey: idempotencyKey, body: {
-      'branch_id': branchId,
-      'warehouse_id': warehouseId,
-      'invoice_number': invoiceNumber,
-      'customer_name': customerName,
-      'discount_minor': discountMinor,
-      'lines': lines,
-      'initial_payment_minor': initialPaymentMinor,
-      'payment_method': paymentMethod,
-    },);
+    return _api.post(
+      '/api/v1/companies/$companyId/sales',
+      idempotencyKey: idempotencyKey,
+      body: {
+        'branch_id': branchId,
+        'warehouse_id': warehouseId,
+        'invoice_number': invoiceNumber,
+        'customer_name': customerName,
+        'discount_minor': discountMinor,
+        'lines': lines,
+        'initial_payment_minor': initialPaymentMinor,
+        'payment_method': paymentMethod,
+      },
+    );
   }
 
   Future<Map<String, dynamic>> addPayment(
@@ -69,13 +73,17 @@ class CommerceRepository {
     required List<Map<String, dynamic>> lines,
     String? idempotencyKey,
   }) {
-    return _api.post('/api/v1/companies/$companyId/purchases', idempotencyKey: idempotencyKey, body: {
-      'branch_id': branchId,
-      'warehouse_id': warehouseId,
-      'order_number': orderNumber,
-      'supplier_name': supplierName,
-      'lines': lines,
-    },);
+    return _api.post(
+      '/api/v1/companies/$companyId/purchases',
+      idempotencyKey: idempotencyKey,
+      body: {
+        'branch_id': branchId,
+        'warehouse_id': warehouseId,
+        'order_number': orderNumber,
+        'supplier_name': supplierName,
+        'lines': lines,
+      },
+    );
   }
 
   Future<Map<String, dynamic>> receivePurchase(
@@ -106,13 +114,17 @@ class CommerceRepository {
     required String paymentMethod,
     String? idempotencyKey,
   }) {
-    return _api.post('/api/v1/companies/$companyId/expenses', idempotencyKey: idempotencyKey, body: {
-      'branch_id': branchId,
-      'category': category,
-      'description': description,
-      'amount_minor': amountMinor,
-      'payment_method': paymentMethod,
-    },);
+    return _api.post(
+      '/api/v1/companies/$companyId/expenses',
+      idempotencyKey: idempotencyKey,
+      body: {
+        'branch_id': branchId,
+        'category': category,
+        'description': description,
+        'amount_minor': amountMinor,
+        'payment_method': paymentMethod,
+      },
+    );
   }
 
   List<Map<String, dynamic>> _items(Map<String, dynamic> response) {
