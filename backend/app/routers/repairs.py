@@ -1,5 +1,6 @@
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -38,3 +39,41 @@ def create_repair(company_id: uuid.UUID, payload: RepairCreate, user: User = Dep
         db.rollback()
         raise HTTPException(status_code=409, detail="Repair ticket number already exists in this company") from None
     return repair
+
+
+
+class RepairStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(diagnosing|awaiting_approval|approved|in_progress|ready|delivered|cancelled)$")
+
+
+_REPAIR_TRANSITIONS = {
+    "received": {"diagnosing", "cancelled"},
+    "diagnosing": {"awaiting_approval", "approved", "cancelled"},
+    "awaiting_approval": {"approved", "cancelled"},
+    "approved": {"in_progress", "cancelled"},
+    "in_progress": {"ready", "cancelled"},
+    "ready": {"in_progress", "delivered"},
+    "delivered": set(),
+    "cancelled": set(),
+}
+
+
+@router.post("/companies/{company_id}/repairs/{repair_id}/status")
+def update_repair_status(
+    company_id: uuid.UUID,
+    repair_id: uuid.UUID,
+    payload: RepairStatusUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "technician"})
+    repair = db.scalar(select(RepairOrder).where(
+        RepairOrder.id == repair_id, RepairOrder.company_id == company_id
+    ).with_for_update())
+    if repair is None:
+        raise HTTPException(status_code=404, detail="Repair order not found")
+    if payload.status not in _REPAIR_TRANSITIONS.get(repair.status, set()):
+        raise HTTPException(status_code=409, detail=f"Invalid repair transition: {repair.status} -> {payload.status}")
+    repair.status = payload.status
+    db.commit()
+    return {"id": str(repair.id), "ticket_number": repair.ticket_number, "status": repair.status}
