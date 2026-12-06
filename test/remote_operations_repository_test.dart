@@ -137,4 +137,31 @@ void main() {
     api.close();
   });
 
+
+  test('RemoteOperationsRepository loads inventory movement history', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/stock/movements',
+      );
+      expect(request.url.queryParameters['limit'], '100');
+      return http.Response(
+        jsonEncode([
+          {
+            'id': 'movement-1',
+            'movement_type': 'transfer_out',
+            'quantity_delta': -3,
+          }
+        ]),
+        200,
+      );
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+    final rows = await repository.stockMovements('company-1');
+    expect(rows.single['movement_type'], 'transfer_out');
+    api.close();
+  });
+
 }
