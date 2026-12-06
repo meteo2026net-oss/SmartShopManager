@@ -86,4 +86,25 @@ void main() {
     expect(summary['sales_count'], 1);
     api.close();
   });
+  test('RemoteReportsRepository returns live summary when cache storage fails', () async {
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => http.Response(
+        jsonEncode({'sales_count': 12}),
+        200,
+      )),
+    );
+    final repository = RemoteReportsRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        throw StateError('local database unavailable');
+      },
+    );
+
+    final summary = await repository.summary('company-1');
+
+    expect(summary['sales_count'], 12);
+    api.close();
+  });
+
 }
