@@ -132,25 +132,22 @@ def test_owner_can_add_existing_user_and_change_role():
 
 def test_only_owner_can_appoint_an_administrator():
     owner_token, company_id = register(f"{uuid4()}@example.com")
-    manager_email = f"{uuid4()}@example.com"
-    register(manager_email)
+    admin_email = f"{uuid4()}@example.com"
+    target_email = f"{uuid4()}@example.com"
+    register(admin_email)
+    register(target_email)
     owner_headers = {"Authorization": f"Bearer {owner_token}"}
     added = client.post(f"/api/v1/companies/{company_id}/members", headers=owner_headers, json={
-        "email": manager_email, "role": "manager",
+        "email": admin_email, "role": "admin",
     })
-    assert added.status_code == 201
-    from app.database import SessionLocal
-    from app.models import Membership, User
-    with SessionLocal() as db:
-        member = db.scalar(select(User).where(User.email == manager_email))
-        membership = db.scalar(select(Membership).where(
-            Membership.company_id == UUID(company_id), Membership.user_id == member.id
-        ))
-        membership.role = "manager"
-        db.commit()
-    manager_token, _ = register(f"{uuid4()}@example.com")
-    # A manager from another tenant cannot manage this company's staff.
-    response = client.post(f"/api/v1/companies/{company_id}/members", headers={
-        "Authorization": f"Bearer {manager_token}"
-    }, json={"email": manager_email, "role": "admin"})
-    assert response.status_code == 404
+    assert added.status_code == 201, added.text
+
+    admin_login = client.post("/api/v1/auth/token", json={
+        "email": admin_email, "password": "safe-test-password-2026",
+    })
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    forbidden = client.post(f"/api/v1/companies/{company_id}/members", headers=admin_headers, json={
+        "email": target_email, "role": "admin",
+    })
+    assert forbidden.status_code == 403
