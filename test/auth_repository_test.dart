@@ -1,0 +1,76 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:smart_shop_manager/core/network/api_client.dart';
+import 'package:smart_shop_manager/core/security/session_store.dart';
+import 'package:smart_shop_manager/features/auth/auth_repository.dart';
+
+class MemorySessionStore implements SessionStore {
+  String? token;
+
+  @override
+  Future<String?> readAccessToken() async => token;
+
+  @override
+  Future<void> saveAccessToken(String value) async => token = value;
+
+  @override
+  Future<void> clear() async => token = null;
+}
+
+void main() {
+  test('login persists the access token and logout clears it', () async {
+    final session = MemorySessionStore();
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/auth/token');
+      expect(jsonDecode(request.body), {
+        'email': 'owner@example.com',
+        'password': 'correct-password',
+      });
+      return http.Response(jsonEncode({
+        'access_token': 'signed-access-token',
+        'token_type': 'bearer',
+        'expires_in': 1800,
+      }), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final auth = AuthRepository(api: api, sessionStore: session);
+
+    await auth.login(email: ' Owner@Example.com ', password: 'correct-password');
+    expect(await auth.hasSession(), isTrue);
+    expect(await session.readAccessToken(), 'signed-access-token');
+
+    await auth.logout();
+    expect(await auth.hasSession(), isFalse);
+    api.close();
+  });
+
+  test('registration sends workspace details and persists returned token', () async {
+    final session = MemorySessionStore();
+    final mock = MockClient((request) async {
+      expect(request.url.path, '/api/v1/auth/register');
+      expect(jsonDecode(request.body), {
+        'display_name': 'Store Owner',
+        'email': 'owner@example.com',
+        'password': 'correct-password',
+        'company_name': 'Main Store',
+        'base_currency': 'GBP',
+      });
+      return http.Response(jsonEncode({'access_token': 'new-token'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final auth = AuthRepository(api: api, sessionStore: session);
+
+    await auth.register(
+      displayName: ' Store Owner ',
+      email: 'Owner@Example.com',
+      password: 'correct-password',
+      companyName: ' Main Store ',
+    );
+    expect(await session.readAccessToken(), 'new-token');
+    api.close();
+  });
+}
