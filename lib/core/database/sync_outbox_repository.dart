@@ -81,6 +81,36 @@ class SyncOutboxRepository {
     return prior['id']! as String;
   }
 
+  /// Returns the total amount of queued invoice payments per invoice.
+  /// Only unsynchronized operations are included; successful deliveries are
+  /// reflected by the next remote invoice refresh.
+  Future<Map<String, int>> pendingPaymentTotals(String companyId) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'sync_outbox',
+      columns: ['payload_json'],
+      where: "company_id = ? AND entity_type = 'sale_payment' "
+          "AND state IN ('pending', 'sending', 'retry')",
+      whereArgs: [companyId],
+    );
+    final totals = <String, int>{};
+    for (final row in rows) {
+      final decoded = jsonDecode(row['payload_json']! as String);
+      if (decoded is! Map<String, dynamic>) continue;
+      final invoiceId = decoded['invoiceId'];
+      final amountMinor = decoded['amountMinor'];
+      if (invoiceId is String && invoiceId.isNotEmpty &&
+          amountMinor is int && amountMinor > 0) {
+        totals.update(
+          invoiceId,
+          (current) => current + amountMinor,
+          ifAbsent: () => amountMinor,
+        );
+      }
+    }
+    return totals;
+  }
+
   /// Atomically claims due work so two workers on this device do not send
   /// the same queue row concurrently.
   Future<List<SyncOutboxEntry>> claimPending({
