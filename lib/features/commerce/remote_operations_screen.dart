@@ -848,7 +848,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     if (values == null || !mounted) return;
     final warehouse = data.warehouses.firstWhere((w) => w['id'].toString() == values['warehouse']);
     try {
-      await widget.repository.adjustStock(
+      await widget.repository.queueStockAdjustment(
         widget.companyId,
         branchId: warehouse['branch_id'].toString(),
         warehouseId: values['warehouse']!,
@@ -857,8 +857,11 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         reason: values['reason']!,
       );
       if (mounted) {
-        _refresh();
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم اعتماد تسوية المخزون')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('حُفظت تسوية المخزون في طابور المزامنة وستُرسل عند توفر الاتصال'),
+          ),
+        );
       }
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذرت التسوية: ' + error.toString())));
