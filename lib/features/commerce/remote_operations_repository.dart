@@ -149,7 +149,7 @@ class RemoteOperationsRepository {
       },
     );
     final sync = _syncNow;
-    if (sync != null) unawaited(sync());
+    if (sync != null) unawaited(sync().catchError((Object _) {}));
     return operationId;
   }
 
