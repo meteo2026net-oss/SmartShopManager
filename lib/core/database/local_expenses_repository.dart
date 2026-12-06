@@ -121,7 +121,6 @@ class LocalExpensesRepository implements ExpensesLocalStore {
   }
 
   @override
-  @override
   Future<List<Map<String, dynamic>>> list(String companyId) async {
     final db = await _database.database;
     final rows = await db.query(
