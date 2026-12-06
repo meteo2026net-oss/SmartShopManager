@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use, prefer_interpolation_to_compose_strings
+
 import 'package:flutter/material.dart';
 import 'package:smart_shop_manager/core/network/api_client.dart';
 
