@@ -10,7 +10,7 @@ from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_company_membership
 from app.models import Branch, CashAccount, CashTransaction, Company, Contact, Membership, Product, PurchaseLine, PurchaseOrder, PurchaseReceipt, Sale, SaleLine, StockMovement, User, Warehouse
-from app.schemas import BranchCreate, BranchResponse, CashAccountBalanceResponse, CashAccountCreate, CashAccountResponse, CashTransactionCreate, CashTransactionResponse, CompanyResponse, ContactCreate, ContactResponse, CustomerBalanceResponse, LoginRequest, ProductCreate, ProductResponse, PurchaseCreate, PurchaseReceiveCreate, PurchaseResponse, SaleCreate, SaleResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
+from app.schemas import BranchCreate, BranchResponse, CashAccountBalanceResponse, CashAccountCreate, CashAccountResponse, CashTransactionCreate, CashTransactionResponse, CompanyResponse, ContactCreate, ContactResponse, CustomerBalanceResponse, LoginRequest, ProductCreate, ProductResponse, PurchaseCreate, PurchaseReceiveCreate, PurchaseResponse, SupplierBalanceResponse, SaleCreate, SaleResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
 from app.security import create_access_token, hash_password, verify_password
 
 app = FastAPI(title="SmartShopManager API", version="0.1.0", docs_url="/docs" if settings.app_env != "production" else None)
@@ -786,3 +786,44 @@ def receive_purchase(
         company_id=company_id, purchase_order_id=order.id
     ).all()
     return order
+
+
+@app.get(settings.api_v1_prefix + "/supplier-balances", response_model=list[SupplierBalanceResponse])
+def list_supplier_balances(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    from sqlalchemy import func
+    _, company_id, _ = scope
+    suppliers = db.query(Contact).filter(
+        Contact.company_id == company_id,
+        Contact.is_active.is_(True),
+        Contact.contact_type.in_(["supplier", "both"]),
+    ).order_by(Contact.name).all()
+    received_cost: dict[str, int] = {}
+    received_lines = db.query(PurchaseOrder.supplier_id, PurchaseLine).join(
+        PurchaseLine,
+        (PurchaseLine.company_id == PurchaseOrder.company_id)
+        & (PurchaseLine.purchase_order_id == PurchaseOrder.id),
+    ).filter(
+        PurchaseOrder.company_id == company_id,
+        PurchaseOrder.status.in_(["partial", "received"]),
+    ).all()
+    for supplier_id, line in received_lines:
+        amount = (line.quantity_received_milli * line.unit_cost_minor + 500) // 1000
+        received_cost[supplier_id] = received_cost.get(supplier_id, 0) + amount
+    paid = dict(
+        db.query(CashTransaction.contact_id, func.coalesce(func.sum(CashTransaction.amount_minor), 0))
+        .filter(
+            CashTransaction.company_id == company_id,
+            CashTransaction.direction == "out",
+            CashTransaction.contact_id.is_not(None),
+        ).group_by(CashTransaction.contact_id).all()
+    )
+    return [
+        SupplierBalanceResponse(
+            contact_id=supplier.id,
+            supplier_name=supplier.name,
+            received_cost_minor=received_cost.get(supplier.id, 0),
+            paid_minor=int(paid.get(supplier.id, 0)),
+            balance_minor=received_cost.get(supplier.id, 0) - int(paid.get(supplier.id, 0)),
+        )
+        for supplier in suppliers
+    ]
