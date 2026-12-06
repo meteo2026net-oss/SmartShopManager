@@ -25,8 +25,6 @@ class RemoteCashScreen extends StatefulWidget {
 
 class _RemoteCashScreenState extends State<RemoteCashScreen> {
   late Future<_CashData> _future;
-  bool _saving = false;
-
   @override
   void initState() {
     super.initState();
