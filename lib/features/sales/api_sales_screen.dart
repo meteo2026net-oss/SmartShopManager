@@ -135,6 +135,144 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
     discount.dispose();
   }
 
+  Future<void> _createReturn(Map<String, dynamic> sale) async {
+    final warehouses = await _loadWarehouses();
+    final accounts = (await widget.api.get('/api/v1/cash-accounts', companyId: widget.companyId) as List).cast<Map>();
+    final existingReturns = (await widget.api.get('/api/v1/sales/${sale['id']}/returns', companyId: widget.companyId) as List).cast<Map>();
+    if (!mounted) return;
+    final returnedByLine = <String, int>{};
+    for (final item in existingReturns) {
+      for (final line in (item['lines'] as List? ?? const []).cast<Map>()) {
+        final id = line['sale_line_id'].toString();
+        returnedByLine.update(id, (value) => value + (line['quantity_milli'] as num).toInt(), ifAbsent: () => (line['quantity_milli'] as num).toInt());
+      }
+    }
+    final eligibleLines = (sale['lines'] as List? ?? const []).cast<Map>().where((line) {
+      final id = line['id'].toString();
+      final sold = (line['quantity_milli'] as num).toInt();
+      return sold > (returnedByLine[id] ?? 0);
+    }).toList();
+    if (eligibleLines.isEmpty || warehouses.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا توجد كميات قابلة للإرجاع أو لا يوجد مستودع نشط')));
+      return;
+    }
+    final form = GlobalKey<FormState>();
+    final number = TextEditingController(text: 'RET-${DateTime.now().millisecondsSinceEpoch}');
+    final reason = TextEditingController(text: 'مرتجع عميل');
+    final quantity = TextEditingController(text: '1');
+    final refund = TextEditingController(text: '0');
+    String saleLineId = eligibleLines.first['id'].toString();
+    String warehouseId = warehouses.first['id'].toString();
+    String? cashAccountId = accounts.isEmpty ? null : accounts.first['id'].toString();
+    String paymentMethod = 'cash';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: Text('مرتجع الفاتورة ${sale['invoice_number']}'),
+            content: SizedBox(
+              width: 440,
+              child: Form(
+                key: form,
+                child: SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    TextFormField(controller: number, decoration: const InputDecoration(labelText: 'رقم المرتجع'), validator: (v) => v == null || v.trim().isEmpty ? 'مطلوب' : null),
+                    TextFormField(controller: reason, decoration: const InputDecoration(labelText: 'سبب الإرجاع'), validator: (v) => v == null || v.trim().length < 3 ? 'اكتب سبب الإرجاع' : null),
+                    DropdownButtonFormField<String>(
+                      value: saleLineId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'بند الفاتورة'),
+                      items: eligibleLines.map((line) => DropdownMenuItem<String>(
+                        value: line['id'].toString(),
+                        child: Text('${line['description']} • ${line['quantity_milli']}'),
+                      )).toList(),
+                      onChanged: (v) { if (v != null) setDialogState(() => saleLineId = v); },
+                    ),
+                    TextFormField(
+                      controller: quantity,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'الكمية المرتجعة'),
+                      validator: (v) {
+                        final parsed = double.tryParse((v ?? '').replaceAll(',', '.'));
+                        final selected = eligibleLines.firstWhere((line) => line['id'].toString() == saleLineId);
+                        final max = ((selected['quantity_milli'] as num).toInt() - (returnedByLine[saleLineId] ?? 0)) / 1000;
+                        return parsed == null || parsed <= 0 || parsed > max ? 'الكمية المتاحة للإرجاع: $max' : null;
+                      },
+                    ),
+                    DropdownButtonFormField<String>(
+                      value: warehouseId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'مستودع إعادة الإدخال'),
+                      items: warehouses.map((w) => DropdownMenuItem<String>(value: w['id'].toString(), child: Text(w['name'].toString()))).toList(),
+                      onChanged: (v) { if (v != null) setDialogState(() => warehouseId = v); },
+                    ),
+                    TextFormField(
+                      controller: refund,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'المبلغ النقدي المسترد (اختياري، بأصغر وحدة)'),
+                      validator: (v) => int.tryParse(v ?? '') == null || int.parse(v!) < 0 ? 'أدخل مبلغاً صحيحاً' : null,
+                    ),
+                    if (accounts.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        value: cashAccountId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'حساب رد المبلغ'),
+                        items: accounts.map((a) => DropdownMenuItem<String>(value: a['id'].toString(), child: Text(a['name'].toString()))).toList(),
+                        onChanged: (v) => setDialogState(() => cashAccountId = v),
+                      ),
+                    DropdownButtonFormField<String>(
+                      value: paymentMethod,
+                      decoration: const InputDecoration(labelText: 'طريقة رد المبلغ'),
+                      items: const [
+                        DropdownMenuItem(value: 'cash', child: Text('نقداً')),
+                        DropdownMenuItem(value: 'card', child: Text('بطاقة')),
+                        DropdownMenuItem(value: 'bank', child: Text('تحويل مصرفي')),
+                        DropdownMenuItem(value: 'other', child: Text('أخرى')),
+                      ],
+                      onChanged: (v) { if (v != null) setDialogState(() => paymentMethod = v); },
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+              FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(dialogContext, true); }, child: const Text('تسجيل المرتجع')),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (accepted == true) {
+      try {
+        final qty = (double.parse(quantity.text.replaceAll(',', '.')) * 1000).round();
+        final refundMinor = int.parse(refund.text);
+        if (refundMinor > 0 && cashAccountId == null) {
+          throw StateError('أنشئ حساباً نقدياً قبل تسجيل رد المبلغ');
+        }
+        await widget.api.post('/api/v1/sales/${sale['id']}/returns', companyId: widget.companyId, body: {
+          'return_number': number.text.trim(),
+          'warehouse_id': warehouseId,
+          'reason': reason.text.trim(),
+          'idempotency_key': 'sales-return-ui-${DateTime.now().microsecondsSinceEpoch}',
+          'lines': [{'sale_line_id': saleLineId, 'quantity_milli': qty}],
+          'refund_minor': refundMinor,
+          'cash_account_id': refundMinor > 0 ? cashAccountId : null,
+          'payment_method': paymentMethod,
+        });
+        _refresh();
+      } catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تسجيل المرتجع: $error')));
+      }
+    }
+    number.dispose();
+    reason.dispose();
+    quantity.dispose();
+    refund.dispose();
+  }
+
   Future<void> _post(String id) async {
     try {
       await widget.api.post('/api/v1/sales/$id/post', companyId: widget.companyId);
@@ -196,7 +334,12 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
                     return Card(child: ListTile(
                       title: Text(sale['invoice_number'].toString()),
                       subtitle: Text('الإجمالي: ${_money(sale['total_minor'])} • البنود: $lines • الحالة: ${posted ? 'معتمدة' : 'مسودة'}'),
-                      trailing: posted ? const Icon(Icons.verified_outlined, color: Colors.green) : TextButton(onPressed: () => _post(sale['id'].toString()), child: const Text('اعتماد')),
+                      trailing: posted
+                          ? Row(mainAxisSize: MainAxisSize.min, children: [
+                              IconButton(onPressed: () => _createReturn(sale), tooltip: 'مرتجع', icon: const Icon(Icons.assignment_return_outlined)),
+                              const Icon(Icons.verified_outlined, color: Colors.green),
+                            ])
+                          : TextButton(onPressed: () => _post(sale['id'].toString()), child: const Text('اعتماد')),
                     ));
                   },
                 ),

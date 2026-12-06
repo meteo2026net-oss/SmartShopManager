@@ -108,6 +108,7 @@ class SaleLine(Base):
     __table_args__ = (
         ForeignKeyConstraint(["company_id", "sale_id"], ["sales.company_id", "sales.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(["company_id", "product_id"], ["products.company_id", "products.id"]),
+        UniqueConstraint("company_id", "id", name="uq_sale_line_company_id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
@@ -174,12 +175,14 @@ class CashTransaction(Base):
         ForeignKeyConstraint(["company_id", "cash_account_id"], ["cash_accounts.company_id", "cash_accounts.id"]),
         ForeignKeyConstraint(["company_id", "sale_id"], ["sales.company_id", "sales.id"]),
         ForeignKeyConstraint(["company_id", "contact_id"], ["contacts.company_id", "contacts.id"]),
+        ForeignKeyConstraint(["company_id", "sales_return_id"], ["sales_returns.company_id", "sales_returns.id"]),
         UniqueConstraint("company_id", "idempotency_key", name="uq_cash_transaction_idempotency"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     cash_account_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     sale_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    sales_return_id: Mapped[str | None] = mapped_column(String(36), index=True)
     contact_id: Mapped[str | None] = mapped_column(String(36), index=True)
     direction: Mapped[str] = mapped_column(String(8), nullable=False)
     amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -286,3 +289,41 @@ class RepairPart(Base):
     quantity_milli: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
     line_total_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class SalesReturn(Base):
+    __tablename__ = "sales_returns"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "sale_id"], ["sales.company_id", "sales.id"]),
+        ForeignKeyConstraint(["company_id", "warehouse_id"], ["warehouses.company_id", "warehouses.id"]),
+        UniqueConstraint("company_id", "return_number", name="uq_sales_return_company_number"),
+        UniqueConstraint("company_id", "id", name="uq_sales_return_company_id"),
+        UniqueConstraint("company_id", "idempotency_key", name="uq_sales_return_idempotency"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    sale_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    return_number: Mapped[str] = mapped_column(String(64), nullable=False)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    reason: Mapped[str] = mapped_column(String(1000), nullable=False)
+    total_credit_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class SalesReturnLine(Base):
+    __tablename__ = "sales_return_lines"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "sales_return_id"], ["sales_returns.company_id", "sales_returns.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["company_id", "sale_line_id"], ["sale_lines.company_id", "sale_lines.id"]),
+        ForeignKeyConstraint(["company_id", "product_id"], ["products.company_id", "products.id"]),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    sales_return_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    sale_line_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    product_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    quantity_milli: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    line_credit_minor: Mapped[int] = mapped_column(Integer, nullable=False)

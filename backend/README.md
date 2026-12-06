@@ -132,3 +132,14 @@ Supplier payables are derived by `GET /api/v1/supplier-balances`: received purch
 6. Verify `/health/live` and `/health/ready`, then test workspace registration, company isolation, and database migrations before connecting production users.
 
 The production Compose file deliberately requires secrets and an explicit CORS origin; it does not supply production credentials or create a cloud host. Back up PostgreSQL and test restores before enabling real business data.
+
+
+## Sales returns and refunds
+
+- `POST /api/v1/sales/{sale_id}/returns` accepts returned sale-line quantities, a destination warehouse, reason, and an idempotency key.
+- Returned quantities are capped at the unreturned quantity on the original invoice. A return restores stock with positive ledger movements in the same transaction as the return record.
+- Return credit is calculated proportionally after the original invoice discount. A cash refund may be issued in the same transaction by supplying `refund_minor`, `cash_account_id`, and `payment_method`; refund amount cannot exceed return credit or available cash.
+- A later partial refund can be recorded through `POST /api/v1/cash-transactions` using `sales_return_id`; it is capped at the remaining return credit.
+- Idempotency keys are bound to a canonical request hash. Reusing a key with different quantities, destination, or refund details is rejected.
+- Customer balances subtract return credits and cash refunds; cash account balances include refund outflows.
+- `GET /api/v1/sales/{sale_id}/returns` lists returns for an invoice. Migration `0009_sales_returns` adds return records and refund linkage with PostgreSQL RLS.

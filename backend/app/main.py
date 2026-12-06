@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_company_membership
-from app.models import Branch, CashAccount, CashTransaction, Company, Contact, Membership, Product, PurchaseLine, PurchaseOrder, PurchaseReceipt, RepairOrder, RepairPart, Sale, SaleLine, StockMovement, User, Warehouse
-from app.schemas import BranchCreate, BranchResponse, CashAccountBalanceResponse, CashAccountCreate, CashAccountResponse, CashTransactionCreate, CashTransactionResponse, CompanyResponse, ContactCreate, ContactResponse, CustomerBalanceResponse, LoginRequest, ProductCreate, ProductResponse, PurchaseCreate, PurchaseReceiveCreate, PurchaseResponse, RepairCreate, RepairResponse, RepairTransition, SupplierBalanceResponse, SaleCreate, SaleResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
+from app.models import Branch, CashAccount, CashTransaction, Company, Contact, Membership, Product, PurchaseLine, PurchaseOrder, PurchaseReceipt, RepairOrder, RepairPart, Sale, SaleLine, SalesReturn, SalesReturnLine, StockMovement, User, Warehouse
+from app.schemas import BranchCreate, BranchResponse, CashAccountBalanceResponse, CashAccountCreate, CashAccountResponse, CashTransactionCreate, CashTransactionResponse, CompanyResponse, ContactCreate, ContactResponse, CustomerBalanceResponse, LoginRequest, ProductCreate, ProductResponse, PurchaseCreate, PurchaseReceiveCreate, PurchaseResponse, RepairCreate, RepairResponse, RepairTransition, SupplierBalanceResponse, SaleCreate, SaleResponse, SalesReturnCreate, SalesReturnResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
 from app.security import create_access_token, hash_password, verify_password
 
 app = FastAPI(title="SmartShopManager API", version="0.1.0", docs_url="/docs" if settings.app_env != "production" else None)
@@ -467,15 +467,22 @@ def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, s
         raise HTTPException(status_code=403, detail="Insufficient role")
     if payload.sale_id and payload.direction != "in":
         raise HTTPException(status_code=422, detail="A sale can only be linked to an incoming customer receipt")
+    if payload.sales_return_id and (payload.direction != "out" or payload.sale_id):
+        raise HTTPException(status_code=422, detail="A sales return can only be linked to an outgoing refund")
 
     if payload.idempotency_key:
         existing = db.query(CashTransaction).filter_by(
             company_id=company_id, idempotency_key=payload.idempotency_key
         ).first()
         if existing:
+            same_link = (
+                existing.sales_return_id == payload.sales_return_id
+                if payload.sales_return_id
+                else existing.sale_id == payload.sale_id
+            )
             same = (
                 existing.cash_account_id == payload.cash_account_id
-                and existing.sale_id == payload.sale_id
+                and same_link
                 and (payload.contact_id is None or existing.contact_id == payload.contact_id)
                 and existing.direction == payload.direction
                 and existing.amount_minor == payload.amount_minor
@@ -493,12 +500,36 @@ def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, s
         raise HTTPException(status_code=422, detail="Cash account is unavailable in this company")
 
     contact_id = payload.contact_id
+    transaction_sale_id = payload.sale_id
     if contact_id:
         contact = db.query(Contact).filter_by(
             id=contact_id, company_id=company_id, is_active=True
         ).first()
         if contact is None:
             raise HTTPException(status_code=422, detail="Contact is unavailable in this company")
+
+    if payload.sales_return_id:
+        sales_return = db.query(SalesReturn).filter_by(
+            id=payload.sales_return_id, company_id=company_id
+        ).with_for_update().first()
+        if sales_return is None:
+            raise HTTPException(status_code=422, detail="Sales return is unavailable")
+        sale = db.query(Sale).filter_by(
+            id=sales_return.sale_id, company_id=company_id
+        ).with_for_update().first()
+        if sale is None or sale.status != "posted":
+            raise HTTPException(status_code=422, detail="Refund requires a posted invoice")
+        if contact_id and contact_id != sale.customer_id:
+            raise HTTPException(status_code=422, detail="Refund customer does not match the invoice customer")
+        contact_id = sale.customer_id
+        transaction_sale_id = sale.id
+        from sqlalchemy import func
+        refunded = db.query(func.coalesce(func.sum(CashTransaction.amount_minor), 0)).filter_by(
+            company_id=company_id, sales_return_id=sales_return.id, direction="out"
+        ).scalar() or 0
+        refundable = sales_return.total_credit_minor - int(refunded)
+        if payload.amount_minor > refundable:
+            raise HTTPException(status_code=409, detail=f"Refund exceeds remaining return credit of {refundable} minor units")
 
     if payload.sale_id:
         sale = db.query(Sale).filter_by(
@@ -515,7 +546,10 @@ def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, s
         received = db.query(func.coalesce(func.sum(CashTransaction.amount_minor), 0)).filter_by(
             company_id=company_id, sale_id=sale.id, direction="in"
         ).scalar() or 0
-        due = sale.total_minor - int(received)
+        returned = db.query(func.coalesce(func.sum(SalesReturn.total_credit_minor), 0)).filter_by(
+            company_id=company_id, sale_id=sale.id
+        ).scalar() or 0
+        due = sale.total_minor - int(received) - int(returned)
         if payload.amount_minor > due:
             raise HTTPException(status_code=409, detail=f"Receipt exceeds invoice balance of {due} minor units")
 
@@ -531,7 +565,8 @@ def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, s
     transaction = CashTransaction(
         company_id=company_id,
         cash_account_id=account.id,
-        sale_id=payload.sale_id,
+        sale_id=transaction_sale_id,
+        sales_return_id=payload.sales_return_id,
         contact_id=contact_id,
         direction=payload.direction,
         amount_minor=payload.amount_minor,
@@ -548,7 +583,6 @@ def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, s
         db.rollback()
         raise HTTPException(status_code=409, detail="Duplicate or conflicting cash transaction") from None
     return transaction
-
 
 @app.get(settings.api_v1_prefix + "/cash-transactions", response_model=list[CashTransactionResponse])
 def list_cash_transactions(
@@ -581,6 +615,12 @@ def list_customer_balances(scope: tuple[User, str, str] = Depends(require_compan
         .filter(Sale.company_id == company_id, Sale.status == "posted", Sale.customer_id.is_not(None))
         .group_by(Sale.customer_id).all()
     )
+    returned = dict(
+        db.query(Sale.customer_id, func.coalesce(func.sum(SalesReturn.total_credit_minor), 0))
+        .join(SalesReturn, (SalesReturn.company_id == Sale.company_id) & (SalesReturn.sale_id == Sale.id))
+        .filter(Sale.company_id == company_id, Sale.customer_id.is_not(None))
+        .group_by(Sale.customer_id).all()
+    )
     received = dict(
         db.query(CashTransaction.contact_id, func.coalesce(func.sum(CashTransaction.amount_minor), 0))
         .filter(
@@ -589,13 +629,25 @@ def list_customer_balances(scope: tuple[User, str, str] = Depends(require_compan
             CashTransaction.contact_id.is_not(None),
         ).group_by(CashTransaction.contact_id).all()
     )
+    refunded = dict(
+        db.query(CashTransaction.contact_id, func.coalesce(func.sum(CashTransaction.amount_minor), 0))
+        .filter(
+            CashTransaction.company_id == company_id,
+            CashTransaction.direction == "out",
+            CashTransaction.sales_return_id.is_not(None),
+            CashTransaction.contact_id.is_not(None),
+        ).group_by(CashTransaction.contact_id).all()
+    )
     return [
         CustomerBalanceResponse(
             contact_id=customer.id,
             customer_name=customer.name,
-            invoiced_minor=int(invoiced.get(customer.id, 0)),
-            received_minor=int(received.get(customer.id, 0)),
-            balance_minor=int(invoiced.get(customer.id, 0)) - int(received.get(customer.id, 0)),
+            invoiced_minor=int(invoiced.get(customer.id, 0)) - int(returned.get(customer.id, 0)),
+            received_minor=int(received.get(customer.id, 0)) - int(refunded.get(customer.id, 0)),
+            balance_minor=(
+                int(invoiced.get(customer.id, 0)) - int(returned.get(customer.id, 0))
+                - int(received.get(customer.id, 0)) + int(refunded.get(customer.id, 0))
+            ),
         )
         for customer in customers
     ]
@@ -1009,3 +1061,201 @@ def transition_repair(
     db.refresh(repair)
     repair.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=repair.id).all()
     return repair
+
+
+@app.post(settings.api_v1_prefix + "/sales/{sale_id}/returns", response_model=SalesReturnResponse, status_code=201)
+def create_sales_return(
+    sale_id: str,
+    payload: SalesReturnCreate,
+    scope: tuple[User, str, str] = Depends(require_company_membership),
+    db: Session = Depends(get_db),
+):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "sales", "cashier"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    canonical_lines = sorted(
+        [{"sale_line_id": line.sale_line_id, "quantity_milli": line.quantity_milli} for line in payload.lines],
+        key=lambda item: item["sale_line_id"],
+    )
+    if len({line["sale_line_id"] for line in canonical_lines}) != len(canonical_lines):
+        raise HTTPException(status_code=422, detail="A sale line may appear only once per return")
+    request_body = {
+        "sale_id": sale_id,
+        "return_number": payload.return_number,
+        "warehouse_id": payload.warehouse_id,
+        "reason": payload.reason,
+        "lines": canonical_lines,
+        "refund_minor": payload.refund_minor,
+        "cash_account_id": payload.cash_account_id,
+        "payment_method": payload.payment_method,
+    }
+    request_hash = hashlib.sha256(json.dumps(request_body, sort_keys=True).encode("utf-8")).hexdigest()
+    existing = db.query(SalesReturn).filter_by(
+        company_id=company_id, idempotency_key=payload.idempotency_key
+    ).first()
+    if existing:
+        if existing.sale_id != sale_id or existing.request_hash != request_hash:
+            raise HTTPException(status_code=409, detail="Return idempotency key was used for a different request")
+        existing.lines = db.query(SalesReturnLine).filter_by(
+            company_id=company_id, sales_return_id=existing.id
+        ).all()
+        return existing
+
+    account = None
+    if payload.refund_minor > 0:
+        if not payload.cash_account_id:
+            raise HTTPException(status_code=422, detail="Select a cash account for the refund")
+        account = db.query(CashAccount).filter_by(
+            id=payload.cash_account_id, company_id=company_id, is_active=True
+        ).with_for_update().first()
+        if account is None:
+            raise HTTPException(status_code=422, detail="Refund cash account is unavailable")
+
+    sale = db.query(Sale).filter_by(
+        id=sale_id, company_id=company_id
+    ).with_for_update().first()
+    if sale is None or sale.status != "posted":
+        raise HTTPException(status_code=422, detail="Only posted invoices can be returned")
+    # Recheck after locking the sale so concurrent retries cannot duplicate a return.
+    existing = db.query(SalesReturn).filter_by(
+        company_id=company_id, idempotency_key=payload.idempotency_key
+    ).first()
+    if existing:
+        if existing.sale_id != sale_id or existing.request_hash != request_hash:
+            raise HTTPException(status_code=409, detail="Return idempotency key was used for a different request")
+        existing.lines = db.query(SalesReturnLine).filter_by(
+            company_id=company_id, sales_return_id=existing.id
+        ).all()
+        return existing
+    warehouse = db.query(Warehouse).filter_by(
+        id=payload.warehouse_id, company_id=company_id, is_active=True
+    ).first()
+    if warehouse is None:
+        raise HTTPException(status_code=422, detail="Return warehouse is unavailable")
+
+    line_ids = [line["sale_line_id"] for line in canonical_lines]
+    sale_lines = db.query(SaleLine).filter(
+        SaleLine.company_id == company_id,
+        SaleLine.sale_id == sale.id,
+        SaleLine.id.in_(line_ids),
+    ).order_by(SaleLine.product_id, SaleLine.id).all()
+    line_by_id = {line.id: line for line in sale_lines}
+    if len(line_by_id) != len(line_ids):
+        raise HTTPException(status_code=422, detail="One or more return lines do not belong to this invoice")
+
+    from sqlalchemy import func
+    already_returned = dict(
+        db.query(SalesReturnLine.sale_line_id, func.coalesce(func.sum(SalesReturnLine.quantity_milli), 0))
+        .join(SalesReturn, (SalesReturn.company_id == SalesReturnLine.company_id) & (SalesReturn.id == SalesReturnLine.sales_return_id))
+        .filter(SalesReturn.company_id == company_id, SalesReturn.sale_id == sale.id)
+        .group_by(SalesReturnLine.sale_line_id).all()
+    )
+    gross_return_minor = 0
+    for item in canonical_lines:
+        line = line_by_id[item["sale_line_id"]]
+        previously_returned = int(already_returned.get(line.id, 0))
+        remaining = line.quantity_milli - previously_returned
+        if item["quantity_milli"] > remaining:
+            raise HTTPException(status_code=409, detail=f"Return quantity exceeds remaining sold quantity for {line.description}")
+        gross_return_minor += (item["quantity_milli"] * line.unit_price_minor + 500) // 1000
+
+    previous_credit = db.query(func.coalesce(func.sum(SalesReturn.total_credit_minor), 0)).filter_by(
+        company_id=company_id, sale_id=sale.id
+    ).scalar() or 0
+    remaining_credit = max(0, sale.total_minor - int(previous_credit))
+    discount_share = (
+        (gross_return_minor * sale.discount_minor + sale.subtotal_minor // 2) // sale.subtotal_minor
+        if sale.subtotal_minor > 0 else 0
+    )
+    total_credit = min(remaining_credit, max(0, gross_return_minor - discount_share))
+    if payload.refund_minor > total_credit:
+        raise HTTPException(status_code=409, detail=f"Refund exceeds return credit of {total_credit} minor units")
+
+    if payload.refund_minor > 0:
+        from sqlalchemy import case
+        current_balance = db.query(func.coalesce(func.sum(case(
+            (CashTransaction.direction == "in", CashTransaction.amount_minor),
+            else_=-CashTransaction.amount_minor,
+        )), 0)).filter_by(company_id=company_id, cash_account_id=account.id).scalar() or 0
+        if int(current_balance) < payload.refund_minor:
+            raise HTTPException(status_code=409, detail=f"Insufficient cash balance for refund: available {int(current_balance)} minor units")
+
+    sales_return = SalesReturn(
+        company_id=company_id,
+        sale_id=sale.id,
+        return_number=payload.return_number.strip(),
+        warehouse_id=warehouse.id,
+        reason=payload.reason.strip(),
+        total_credit_minor=total_credit,
+        idempotency_key=payload.idempotency_key,
+        request_hash=request_hash,
+    )
+    db.add(sales_return)
+    db.flush()
+    for item in canonical_lines:
+        line = line_by_id[item["sale_line_id"]]
+        quantity = item["quantity_milli"]
+        line_gross = (quantity * line.unit_price_minor + 500) // 1000
+        return_line = SalesReturnLine(
+            company_id=company_id,
+            sales_return_id=sales_return.id,
+            sale_line_id=line.id,
+            product_id=line.product_id,
+            quantity_milli=quantity,
+            unit_price_minor=line.unit_price_minor,
+            line_credit_minor=line_gross,
+        )
+        db.add(return_line)
+        db.add(StockMovement(
+            company_id=company_id,
+            warehouse_id=warehouse.id,
+            product_id=line.product_id,
+            quantity_delta_milli=quantity,
+            movement_type="return",
+            reference=payload.return_number,
+            idempotency_key=f"sales-return:{sales_return.id}:{line.id}",
+            notes="Stock restored from customer sales return",
+        ))
+    if payload.refund_minor > 0:
+        db.add(CashTransaction(
+            company_id=company_id,
+            cash_account_id=account.id,
+            sale_id=sale.id,
+            sales_return_id=sales_return.id,
+            contact_id=sale.customer_id,
+            direction="out",
+            amount_minor=payload.refund_minor,
+            payment_method=payload.payment_method,
+            reference=payload.return_number,
+            idempotency_key=f"sales-return-refund:{sales_return.id}",
+            notes="Customer refund for sales return",
+        ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Sales return conflicted with another return or stock operation") from None
+    db.refresh(sales_return)
+    sales_return.lines = db.query(SalesReturnLine).filter_by(
+        company_id=company_id, sales_return_id=sales_return.id
+    ).all()
+    return sales_return
+
+
+@app.get(settings.api_v1_prefix + "/sales/{sale_id}/returns", response_model=list[SalesReturnResponse])
+def list_sales_returns(
+    sale_id: str,
+    scope: tuple[User, str, str] = Depends(require_company_membership),
+    db: Session = Depends(get_db),
+):
+    _, company_id, _ = scope
+    if db.query(Sale.id).filter_by(id=sale_id, company_id=company_id).first() is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    returns = db.query(SalesReturn).filter_by(
+        company_id=company_id, sale_id=sale_id
+    ).order_by(SalesReturn.created_at.desc()).all()
+    for item in returns:
+        item.lines = db.query(SalesReturnLine).filter_by(
+            company_id=company_id, sales_return_id=item.id
+        ).all()
+    return returns
