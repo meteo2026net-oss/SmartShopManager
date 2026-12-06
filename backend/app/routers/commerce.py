@@ -511,8 +511,7 @@ def receive_purchase(
                 raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
             if prior.response_json is None:
                 raise HTTPException(status_code=409, detail="An identical request is still being processed")
-            return prior.response_json
-    order = db.scalar(select(PurchaseOrder).where(
+            return prior.response_json    order = db.scalar(select(PurchaseOrder).where(
         PurchaseOrder.id == order_id, PurchaseOrder.company_id == company_id
     ).with_for_update())
     if order is None or order.status in {"received", "cancelled"}:
