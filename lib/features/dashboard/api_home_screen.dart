@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
 import '../contacts/api_contacts_screen.dart';
+import '../inventory/api_inventory_screen.dart';
 import '../sales/api_sales_screen.dart';
 
 class ApiHomeScreen extends StatefulWidget {
@@ -106,6 +107,18 @@ class _ApiHomeScreenState extends State<ApiHomeScreen> {
                 subtitle: const Text('إنشاء مسودات الفواتير واعتمادها'),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ApiSalesScreen(api: widget.api, companyId: widget.company['id'] as String))),
+              )),
+              const SizedBox(height: 16),
+              Text('المخزون والمستودعات', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Card(child: ListTile(
+                leading: const Icon(Icons.warehouse_outlined),
+                title: const Text('إدارة المستودعات والأرصدة'),
+                subtitle: const Text('عرض الأرصدة وتسجيل الاستلام والصرف والتسويات'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => ApiInventoryScreen(api: widget.api, companyId: widget.company['id'] as String),
+                )),
               )),
               const SizedBox(height: 16),
               Text('المنتجات المحفوظة على الخادم', style: Theme.of(context).textTheme.titleLarge),

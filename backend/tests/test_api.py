@@ -103,8 +103,21 @@ def test_sales_invoice_draft_post_and_tenant_scope(client):
         "unit_price_minor": 12500, "cost_price_minor": 8000,
     })
     assert product.status_code == 201
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json={
+        "code": "SALES-MAIN", "name": "Sales warehouse"
+    })
+    assert warehouse.status_code == 201
+    opening = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 3000,
+        "movement_type": "receipt",
+        "idempotency_key": "sales-test-opening",
+    })
+    assert opening.status_code == 201
     invoice = client.post("/api/v1/sales", headers=scoped, json={
         "invoice_number": "INV-0001",
+        "warehouse_id": warehouse.json()["id"],
         "discount_minor": 500,
         "lines": [{"product_id": product.json()["id"], "quantity_milli": 2000}],
     })
@@ -116,11 +129,30 @@ def test_sales_invoice_draft_post_and_tenant_scope(client):
     assert posted.status_code == 200
     assert posted.json()["status"] == "posted"
     assert posted.json()["posted_at"] is not None
+    balances = client.get("/api/v1/inventory/balances", headers=scoped).json()
+    assert balances[0]["quantity_milli"] == 1000
+    movements = client.get("/api/v1/inventory/movements", headers=scoped)
+    assert movements.status_code == 200
+    assert len(movements.json()) == 2
+    excess_invoice = client.post("/api/v1/sales", headers=scoped, json={
+        "invoice_number": "INV-INSUFFICIENT",
+        "warehouse_id": warehouse.json()["id"],
+        "lines": [{"product_id": product.json()["id"], "quantity_milli": 2000}],
+    })
+    assert excess_invoice.status_code == 201
+    rejected_post = client.post(f"/api/v1/sales/{excess_invoice.json()['id']}/post", headers=scoped)
+    assert rejected_post.status_code == 409
+    listed_after_rejection = client.get("/api/v1/sales", headers=scoped).json()
+    still_draft = next(item for item in listed_after_rejection if item["id"] == excess_invoice.json()["id"])
+    assert still_draft["status"] == "draft"
+    unchanged_balance = client.get("/api/v1/inventory/balances", headers=scoped).json()
+    assert unchanged_balance[0]["quantity_milli"] == 1000
     repeated = client.post(f"/api/v1/sales/{invoice.json()['id']}/post", headers=scoped)
     assert repeated.status_code == 409
     listed = client.get("/api/v1/sales", headers=scoped)
     assert listed.status_code == 200
-    assert listed.json()[0]["invoice_number"] == "INV-0001"
+    posted_invoice = next(item for item in listed.json() if item["id"] == invoice.json()["id"])
+    assert posted_invoice["invoice_number"] == "INV-0001"
 
 
 def test_sales_reject_cross_company_products_and_excess_discount(client):
@@ -145,3 +177,71 @@ def test_sales_reject_cross_company_products_and_excess_discount(client):
         "lines": [{"product_id": own_product.json()["id"], "quantity_milli": 1000}],
     })
     assert too_much_discount.status_code == 422
+
+
+def test_stock_ledger_receipts_issues_balances_and_idempotency(client):
+    headers, company_id = create_workspace(client, "inventory-owner@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    product = client.post("/api/v1/products", headers=scoped, json={
+        "sku": "STOCK-001", "name": "Stock phone", "unit_price_minor": 10000
+    })
+    assert product.status_code == 201
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json={
+        "code": "MAIN", "name": "Main warehouse"
+    })
+    assert warehouse.status_code == 201
+    payload = {
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 5000,
+        "movement_type": "receipt",
+        "reference": "OPENING-001",
+        "idempotency_key": "inventory-receipt-001",
+    }
+    received = client.post("/api/v1/inventory/movements", headers=scoped, json=payload)
+    assert received.status_code == 201
+    repeated = client.post("/api/v1/inventory/movements", headers=scoped, json=payload)
+    assert repeated.status_code == 201
+    assert repeated.json()["id"] == received.json()["id"]
+    issue = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": -2000,
+        "movement_type": "issue",
+        "idempotency_key": "inventory-issue-001",
+    })
+    assert issue.status_code == 201
+    balances = client.get("/api/v1/inventory/balances", headers=scoped)
+    assert balances.status_code == 200
+    assert balances.json() == [{
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_milli": 3000,
+    }]
+    insufficient = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": -4000,
+        "movement_type": "issue",
+    })
+    assert insufficient.status_code == 409
+
+
+def test_stock_ledger_rejects_cross_company_product_and_warehouse(client):
+    first_headers, first_company = create_workspace(client, "inventory-first@example.com")
+    first_scope = {**first_headers, "X-Company-ID": first_company}
+    product = client.post("/api/v1/products", headers=first_scope, json={
+        "sku": "PRIVATE-STOCK", "name": "Private stock"
+    })
+    warehouse = client.post("/api/v1/warehouses", headers=first_scope, json={
+        "code": "PRIVATE", "name": "Private warehouse"
+    })
+    second_headers, second_company = create_workspace(client, "inventory-second@example.com")
+    second_scope = {**second_headers, "X-Company-ID": second_company}
+    response = client.post("/api/v1/inventory/movements", headers=second_scope, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 1000,
+        "movement_type": "receipt",
+    })
+    assert response.status_code == 422

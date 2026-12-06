@@ -61,3 +61,20 @@ All routes require a bearer token and `X-Company-ID`. Membership is checked on e
 - Products, optional customer, and optional branch are validated against the active company. Invoice numbers are unique per company.
 - Posting changes the invoice state only. Inventory deduction and payment collection are intentionally not implied until their ledger and stock-movement workflows are implemented.
 - Migration: `0003_sales`. PostgreSQL RLS is enabled for both invoice and line tables.
+
+
+## Warehouse and inventory ledger API
+
+- `POST /api/v1/warehouses` and `GET /api/v1/warehouses` manage company-scoped warehouses.
+- `POST /api/v1/inventory/movements` records a signed stock movement: receipts and returns are positive, issues are negative, and adjustments may be either direction.
+- `GET /api/v1/inventory/balances` derives current quantities by warehouse and product from the append-only movement ledger; pass `warehouse_id` to filter.
+- Quantities use thousandths of a unit. Movement idempotency keys are unique per company; a repeated identical request returns the original movement, while reusing the key with different values is rejected.
+- Negative stock is rejected. Product rows are locked during movement creation on databases that support row-level locks. PostgreSQL RLS is enabled for warehouses and stock movements by migration `0004_inventory_ledger`.
+- This initial ledger API is separate from invoice posting. Sales posting does not yet create an issue movement; that integration requires explicit warehouse selection and an atomic invoice/stock transaction.
+
+
+### Atomic sales posting and inventory deduction
+
+Sales drafts may include `warehouse_id`. Posting requires an active warehouse in the same company, locks the invoice and its product rows, verifies all requested quantities against that warehouse's ledger balance, then writes all issue movements and marks the invoice posted in one database transaction. An insufficient balance rejects the posting without changing the invoice or inventory. Movement references and idempotency keys are generated from the invoice and line identifiers. The API also exposes `GET /api/v1/inventory/movements` for movement history. Existing drafts without a warehouse remain drafts and must be assigned a warehouse before they can be posted.
+
+Migration `0005_sale_warehouse` adds the optional warehouse reference to sales; newly created Flutter invoices select a warehouse before creation.

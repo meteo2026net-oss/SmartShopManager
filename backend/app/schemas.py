@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class WorkspaceCreate(BaseModel):
@@ -106,6 +106,7 @@ class SaleCreate(BaseModel):
     invoice_number: str = Field(min_length=1, max_length=64)
     customer_id: str | None = Field(default=None, max_length=36)
     branch_id: str | None = Field(default=None, max_length=36)
+    warehouse_id: str | None = Field(default=None, max_length=36)
     discount_minor: int = Field(default=0, ge=0)
     notes: str | None = Field(default=None, max_length=2000)
     lines: list[SaleLineCreate] = Field(min_length=1, max_length=200)
@@ -128,6 +129,7 @@ class SaleResponse(BaseModel):
     invoice_number: str
     customer_id: str | None
     branch_id: str | None
+    warehouse_id: str | None
     status: str
     subtotal_minor: int
     discount_minor: int
@@ -136,3 +138,55 @@ class SaleResponse(BaseModel):
     created_at: datetime
     posted_at: datetime | None
     lines: list[SaleLineResponse]
+
+
+class WarehouseCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    code: str = Field(min_length=2, max_length=32)
+    branch_id: str | None = Field(default=None, max_length=36)
+
+
+class WarehouseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    branch_id: str | None
+    code: str
+    name: str
+    is_active: bool
+
+
+class StockMovementCreate(BaseModel):
+    warehouse_id: str = Field(min_length=1, max_length=36)
+    product_id: str = Field(min_length=1, max_length=36)
+    quantity_delta_milli: int = Field(le=1000000000, ge=-1000000000)
+    movement_type: Literal["receipt", "issue", "adjustment", "return"]
+    reference: str | None = Field(default=None, max_length=100)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def quantity_must_be_nonzero(self):
+        if self.quantity_delta_milli == 0:
+            raise ValueError("quantity_delta_milli must not be zero")
+        return self
+
+
+class StockMovementResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    warehouse_id: str
+    product_id: str
+    quantity_delta_milli: int
+    movement_type: str
+    reference: str | None
+    idempotency_key: str | None
+    notes: str | None
+    created_at: datetime
+
+
+class StockBalanceResponse(BaseModel):
+    warehouse_id: str
+    product_id: str
+    quantity_milli: int

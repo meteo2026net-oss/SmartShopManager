@@ -87,12 +87,13 @@ class Contact(Base):
 
 class Sale(Base):
     __tablename__ = "sales"
-    __table_args__ = (UniqueConstraint("company_id", "invoice_number", name="uq_sale_company_invoice"), UniqueConstraint("company_id", "id", name="uq_sale_company_id"))
+    __table_args__ = (UniqueConstraint("company_id", "invoice_number", name="uq_sale_company_invoice"), UniqueConstraint("company_id", "id", name="uq_sale_company_id"), ForeignKeyConstraint(["company_id", "warehouse_id"], ["warehouses.company_id", "warehouses.id"]))
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
     invoice_number: Mapped[str] = mapped_column(String(64), nullable=False)
     customer_id: Mapped[str | None] = mapped_column(String(36))
     branch_id: Mapped[str | None] = mapped_column(String(36))
+    warehouse_id: Mapped[str | None] = mapped_column(String(36), index=True)
     status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False)
     subtotal_minor: Mapped[int] = mapped_column(Integer, nullable=False)
     discount_minor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -116,3 +117,37 @@ class SaleLine(Base):
     quantity_milli: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
     line_total_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class Warehouse(Base):
+    __tablename__ = "warehouses"
+    __table_args__ = (
+        UniqueConstraint("company_id", "code", name="uq_warehouse_company_code"),
+        UniqueConstraint("company_id", "id", name="uq_warehouse_company_id"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    branch_id: Mapped[str | None] = mapped_column(String(36))
+    code: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class StockMovement(Base):
+    __tablename__ = "stock_movements"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "warehouse_id"], ["warehouses.company_id", "warehouses.id"]),
+        ForeignKeyConstraint(["company_id", "product_id"], ["products.company_id", "products.id"]),
+        UniqueConstraint("company_id", "idempotency_key", name="uq_stock_movement_idempotency"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    product_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    quantity_delta_milli: Mapped[int] = mapped_column(Integer, nullable=False)
+    movement_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    reference: Mapped[str | None] = mapped_column(String(100))
+    idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    notes: Mapped[str | None] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
