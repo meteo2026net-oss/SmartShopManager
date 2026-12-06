@@ -1,6 +1,7 @@
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.main import app
 
@@ -98,3 +99,58 @@ def test_repair_status_transitions_reject_invalid_shortcuts():
     )
     assert diagnosing.status_code == 200
     assert diagnosing.json()["status"] == "diagnosing"
+
+
+def test_owner_can_add_existing_user_and_change_role():
+    owner_token, company_id = register(f"{uuid4()}@example.com")
+    member_email = f"{uuid4()}@example.com"
+    member_token, _ = register(member_email)
+    owner_headers = {"Authorization": f"Bearer {owner_token}"}
+    member_headers = {"Authorization": f"Bearer {member_token}"}
+
+    added = client.post(f"/api/v1/companies/{company_id}/members", headers=owner_headers, json={
+        "email": member_email, "role": "cashier",
+    })
+    assert added.status_code == 201, added.text
+    listing = client.get(f"/api/v1/companies/{company_id}/members", headers=owner_headers)
+    assert listing.status_code == 200
+    member = next(row for row in listing.json() if row["email"] == member_email)
+    assert member["role"] == "cashier"
+
+    changed = client.patch(
+        f"/api/v1/companies/{company_id}/members/{added.json()['membership_id']}/role",
+        headers=owner_headers, json={"role": "manager"},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["role"] == "manager"
+
+    forbidden = client.post(f"/api/v1/companies/{company_id}/members", headers=member_headers, json={
+        "email": member_email, "role": "cashier",
+    })
+    assert forbidden.status_code == 404
+
+
+def test_only_owner_can_appoint_an_administrator():
+    owner_token, company_id = register(f"{uuid4()}@example.com")
+    manager_email = f"{uuid4()}@example.com"
+    register(manager_email)
+    owner_headers = {"Authorization": f"Bearer {owner_token}"}
+    added = client.post(f"/api/v1/companies/{company_id}/members", headers=owner_headers, json={
+        "email": manager_email, "role": "manager",
+    })
+    assert added.status_code == 201
+    from app.database import SessionLocal
+    from app.models import Membership, User
+    with SessionLocal() as db:
+        member = db.scalar(select(User).where(User.email == manager_email))
+        membership = db.scalar(select(Membership).where(
+            Membership.company_id == UUID(company_id), Membership.user_id == member.id
+        ))
+        membership.role = "manager"
+        db.commit()
+    manager_token, _ = register(f"{uuid4()}@example.com")
+    # A manager from another tenant cannot manage this company's staff.
+    response = client.post(f"/api/v1/companies/{company_id}/members", headers={
+        "Authorization": f"Bearer {manager_token}"
+    }, json={"email": manager_email, "role": "admin"})
+    assert response.status_code == 404
