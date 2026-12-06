@@ -99,3 +99,6 @@ Migration `0005_sale_warehouse` adds the optional warehouse reference to sales; 
 - Receipt idempotency keys are company-scoped and bound to a canonical request hash; reusing a key with different lines or quantities is rejected.
 - Orders move from `ordered` to `partial` and then `received`; over-receiving is rejected. Stock and purchase-line quantities commit together.
 - Migration `0007_purchasing` adds purchase orders, lines, and receipt records with PostgreSQL RLS.
+
+
+Supplier payables are derived by `GET /api/v1/supplier-balances`: received purchase quantities at their recorded unit costs, less outgoing cash transactions linked to each supplier contact. To record a supplier payment, create an outgoing `cash-transactions` entry with that supplier's `contact_id`.
