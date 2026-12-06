@@ -30,6 +30,7 @@ void main() {
       expect(request.url.path, '/api/v1/companies/company-1/cash/accounts');
       expect(request.headers['idempotency-key'], 'stable-key-1');
       expect(jsonDecode(request.body), {
+        'id': 'local-account-1',
         'branch_id': 'branch-1',
         'name': 'Main till',
         'account_type': 'cash',
@@ -43,6 +44,7 @@ void main() {
     final result = await sender(entry(
       entityType: 'cash_account',
       payload: {
+        'id': 'local-account-1',
         'branchId': 'branch-1',
         'name': 'Main till',
         'accountType': 'cash',
