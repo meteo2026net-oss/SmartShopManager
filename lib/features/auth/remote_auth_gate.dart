@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:smart_shop_manager/core/network/api_client.dart';
 
 import 'package:smart_shop_manager/core/network/api_client_factory.dart';
 import 'package:smart_shop_manager/core/security/session_store.dart';
@@ -22,7 +23,7 @@ class RemoteAuthGate extends StatefulWidget {
 class _RemoteAuthGateState extends State<RemoteAuthGate> {
   late final SessionStore _session;
   late final AuthRepository _auth;
-  late final dynamic _api;
+  late final ApiClient _api;
   late Future<bool> _sessionFuture;
 
   @override
@@ -72,7 +73,7 @@ class RemoteWorkspaceScreen extends StatefulWidget {
     super.key,
   });
 
-  final dynamic api;
+  final ApiClient api;
   final AuthRepository auth;
   final VoidCallback onLogout;
 
