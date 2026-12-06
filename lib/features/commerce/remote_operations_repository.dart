@@ -126,14 +126,27 @@ class RemoteOperationsRepository {
     required String productId,
     required int quantity,
     String? idempotencyKey,
-  }) => _api.post('/api/v1/companies/$companyId/stock/transfers',
-      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
-        'branch_id': branchId,
-        'source_warehouse_id': sourceWarehouseId,
-        'destination_warehouse_id': destinationWarehouseId,
-        'product_id': productId,
-        'quantity': quantity,
-      });
+  }) {
+    if (companyId.trim().isEmpty ||
+        branchId.trim().isEmpty ||
+        sourceWarehouseId.trim().isEmpty ||
+        destinationWarehouseId.trim().isEmpty ||
+        productId.trim().isEmpty ||
+        sourceWarehouseId == destinationWarehouseId ||
+        quantity <= 0) {
+      throw ArgumentError(
+        'A valid company, branch, product, distinct warehouses, and positive quantity are required',
+      );
+    }
+    return _api.post('/api/v1/companies/$companyId/stock/transfers',
+        idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
+          'branch_id': branchId,
+          'source_warehouse_id': sourceWarehouseId,
+          'destination_warehouse_id': destinationWarehouseId,
+          'product_id': productId,
+          'quantity': quantity,
+        });
+  }
 
 
   Future<List<Map<String, dynamic>>> stockMovements(
