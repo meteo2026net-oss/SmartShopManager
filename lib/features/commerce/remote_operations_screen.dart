@@ -48,6 +48,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       widget.repository.purchases(widget.companyId),
       widget.repository.stock(widget.companyId),
       widget.repository.allWarehouses(widget.companyId),
+      widget.repository.stockMovements(widget.companyId),
     ]);
     return _OperationsData(
       branches: values[0],
@@ -56,6 +57,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       purchases: values[3],
       stock: values[4],
       warehouses: values[5],
+      movements: values[6],
     );
   }
 
@@ -826,6 +828,37 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
               trailing: Text((row['quantity'] ?? 0).toString()),
             ),
           ),
+
+        const SizedBox(height: 20),
+        Text('سجل حركات المخزون', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        if (data.movements.isEmpty) const ListTile(title: Text('لا توجد حركات مسجلة بعد')),
+        for (final movement in data.movements)
+          Card(
+            child: ListTile(
+              leading: Icon(
+                movement['quantity_delta'] is num && (movement['quantity_delta'] as num) < 0
+                    ? Icons.north_east
+                    : Icons.south_west,
+              ),
+              title: Text(
+                (movement['product_name'] ?? 'منتج').toString() +
+                ' · ' + (movement['sku'] ?? '').toString(),
+              ),
+              subtitle: Text(
+                (movement['warehouse_name'] ?? '').toString() +
+                ' · ' + (movement['movement_type'] ?? '').toString() +
+                (movement['reference'] == null ? '' : ' · ' + movement['reference'].toString()) +
+                ' · ' + (movement['created_at'] ?? '').toString(),
+              ),
+              isThreeLine: true,
+              trailing: Text(
+                ((movement['quantity_delta'] as num?)?.toInt() ?? 0) > 0
+                    ? '+' + movement['quantity_delta'].toString()
+                    : movement['quantity_delta'].toString(),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -880,6 +913,7 @@ class _OperationsData {
     required this.purchases,
     required this.stock,
     required this.warehouses,
+    required this.movements,
   });
 
   final List<Map<String, dynamic>> branches;
@@ -888,6 +922,7 @@ class _OperationsData {
   final List<Map<String, dynamic>> purchases;
   final List<Map<String, dynamic>> stock;
   final List<Map<String, dynamic>> warehouses;
+  final List<Map<String, dynamic>> movements;
 }
 
 class _OperationDraft {
