@@ -22,12 +22,14 @@ router = APIRouter(tags=["commerce"])
 
 
 class SaleLineInput(BaseModel):
+    id: uuid.UUID | None = None
     product_id: uuid.UUID
     quantity: int = Field(gt=0, le=100000)
     unit_price_minor: int = Field(ge=0, le=1000000000)
 
 
 class SaleCreate(BaseModel):
+    id: uuid.UUID | None = None
     branch_id: uuid.UUID
     warehouse_id: uuid.UUID
     invoice_number: str = Field(min_length=1, max_length=80)
@@ -229,6 +231,7 @@ def create_sale(
             raise HTTPException(status_code=409, detail=f"Insufficient stock for SKU {products[product_id].sku}")
 
     invoice = SalesInvoice(
+        id=payload.id or uuid.uuid4(),
         company_id=company_id, branch_id=payload.branch_id, warehouse_id=warehouse.id,
         invoice_number=payload.invoice_number.strip(), customer_name=payload.customer_name,
         subtotal_minor=subtotal, discount_minor=payload.discount_minor, total_minor=total,
@@ -251,6 +254,7 @@ def create_sale(
         db.flush()
         for line in payload.lines:
             db.add(SalesInvoiceLine(
+                id=line.id or uuid.uuid4(),
                 invoice_id=invoice.id, product_id=line.product_id, quantity=line.quantity,
                 unit_price_minor=line.unit_price_minor, line_total_minor=line.quantity * line.unit_price_minor,
             ))
