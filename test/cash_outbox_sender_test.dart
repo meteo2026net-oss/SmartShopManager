@@ -77,17 +77,19 @@ void main() {
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
     final sender = CashOutboxSender(api);
-    final result = await sender(entry(
-      entityType: 'product',
-      payload: {
-        'id': 'local-product-1',
-        'sku': 'SKU-1',
-        'name': 'Sample item',
-        'barcode': '123456',
-        'unitPriceMinor': 1200,
-        'costPriceMinor': 700,
-      },
-    ));
+    final result = await sender(
+      entry(
+        entityType: 'product',
+        payload: {
+          'id': 'local-product-1',
+          'sku': 'SKU-1',
+          'name': 'Sample item',
+          'barcode': '123456',
+          'unitPriceMinor': 1200,
+          'costPriceMinor': 700,
+        },
+      ),
+    );
     expect(result['id'], 'local-product-1');
     api.close();
   });
