@@ -12,7 +12,7 @@ class CashOutboxSender {
   Future<Map<String, dynamic>> call(SyncOutboxEntry entry) {
     final payload = entry.payload;
     if (entry.entityType == 'stock_transfer') {
-      final transferId = _requiredString(payload, 'id');
+      final transferId = _requiredString(payload, payload.containsKey('id') ? 'id' : 'transferId');
       switch (entry.operation) {
         case 'create':
           final lines = payload['lines'];
