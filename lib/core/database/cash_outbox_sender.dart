@@ -159,6 +159,18 @@ class CashOutboxSender {
             }).toList(growable: false),
           },
         );
+      case 'stock_adjustment':
+        return _api.post(
+          '/api/v1/companies/${entry.companyId}/stock/adjustments',
+          idempotencyKey: entry.idempotencyKey,
+          body: {
+            'branch_id': _requiredString(payload, 'branchId'),
+            'warehouse_id': _requiredString(payload, 'warehouseId'),
+            'product_id': _requiredString(payload, 'productId'),
+            'quantity_delta': _requiredInt(payload, 'quantityDelta'),
+            'reason': _requiredString(payload, 'reason'),
+          },
+        );
       case 'sale_return':
         final invoiceId = _requiredString(payload, 'invoiceId');
         final lines = payload['lines'];
