@@ -65,9 +65,43 @@ def list_cash_accounts(company_id: uuid.UUID, user: User = Depends(get_current_u
 
 
 @router.post("/companies/{company_id}/cash/accounts", status_code=status.HTTP_201_CREATED)
-def create_cash_account(company_id: uuid.UUID, payload: CashAccountCreate,
-                        user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_cash_account(
+    company_id: uuid.UUID,
+    payload: CashAccountCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "accountant"})
+    endpoint = f"POST:/companies/{company_id}/cash/accounts"
+    request_hash = hashlib.sha256(json.dumps(
+        payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")).hexdigest() if idempotency_key else None
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+
+    def replay_if_present():
+        if idempotency_key is None:
+            return None
+        prior = db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.company_id == company_id,
+            IdempotencyRecord.user_id == user.id,
+            IdempotencyRecord.endpoint == endpoint,
+            IdempotencyRecord.key == idempotency_key,
+        ))
+        if prior is None:
+            return None
+        if prior.request_hash != request_hash:
+            raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
+        if prior.response_json is None:
+            raise HTTPException(status_code=409, detail="An identical request is still being processed")
+        return prior.response_json
+
+    replay = replay_if_present()
+    if replay is not None:
+        return replay
     branch = db.scalar(select(Branch).where(
         Branch.id == payload.branch_id, Branch.company_id == company_id, Branch.is_active.is_(True)
     ))
@@ -95,15 +129,23 @@ def create_cash_account(company_id: uuid.UUID, payload: CashAccountCreate,
                 (chart["SYS-EQUITY"], 0, account.opening_balance_minor),
             ],
         )
+    response = {"id": str(account.id), "name": account.name, "balance_minor": account.opening_balance_minor}
+    if idempotency_key is not None:
+        db.add(IdempotencyRecord(
+            company_id=company_id, user_id=user.id, endpoint=endpoint,
+            key=idempotency_key, request_hash=request_hash, response_json=response,
+        ))
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
+        replay = replay_if_present()
+        if replay is not None:
+            return replay
         if "uq_cash_account_company_branch_name" in str(exc):
             raise HTTPException(status_code=409, detail="An account with this name already exists in the branch") from None
-        raise
-    db.refresh(account)
-    return {"id": str(account.id), "name": account.name, "balance_minor": account.opening_balance_minor}
+        raise HTTPException(status_code=409, detail="Cash account creation conflicts with an existing operation") from None
+    return response
 
 
 @router.get("/companies/{company_id}/cash/transactions")
