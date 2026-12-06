@@ -577,10 +577,24 @@ def create_sales_return(
             raise HTTPException(status_code=409, detail="Return quantity exceeds the unreturned sold quantity")
         invoice_lines[line_id] = invoice_line
 
-    return_total = sum(
+    gross_return_total = sum(
         quantities[line_id] * invoice_lines[line_id].unit_price_minor
         for line_id in quantities
     )
+    already_returned_gross = db.scalar(
+        select(func.coalesce(func.sum(SalesReturnLine.line_total_minor), 0))
+        .join(SalesReturn, SalesReturn.id == SalesReturnLine.return_id)
+        .where(SalesReturn.invoice_id == invoice_id)
+    ) or 0
+    if invoice.subtotal_minor > 0:
+        discount_before = (invoice.discount_minor * int(already_returned_gross)) // invoice.subtotal_minor
+        discount_after = (
+            invoice.discount_minor * (int(already_returned_gross) + gross_return_total)
+        ) // invoice.subtotal_minor
+        allocated_discount = discount_after - discount_before
+    else:
+        allocated_discount = 0
+    return_total = gross_return_total - allocated_discount
     cost_total = sum(
         quantities[line_id] * invoice_lines[line_id].unit_cost_minor
         for line_id in quantities
