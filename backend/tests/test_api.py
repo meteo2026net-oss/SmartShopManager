@@ -148,7 +148,8 @@ def test_sales_invoice_draft_post_and_tenant_scope(client):
     unchanged_balance = client.get("/api/v1/inventory/balances", headers=scoped).json()
     assert unchanged_balance[0]["quantity_milli"] == 1000
     repeated = client.post(f"/api/v1/sales/{invoice.json()['id']}/post", headers=scoped)
-    assert repeated.status_code == 409
+    assert repeated.status_code == 200
+    assert client.get("/api/v1/inventory/balances", headers=scoped).json()[0]["quantity_milli"] == 1000
     listed = client.get("/api/v1/sales", headers=scoped)
     assert listed.status_code == 200
     posted_invoice = next(item for item in listed.json() if item["id"] == invoice.json()["id"])
