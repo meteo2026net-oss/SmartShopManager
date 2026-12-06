@@ -139,6 +139,7 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
     final warehouses = await _loadWarehouses();
     final accounts = (await widget.api.get('/api/v1/cash-accounts', companyId: widget.companyId) as List).cast<Map>();
     final existingReturns = (await widget.api.get('/api/v1/sales/${sale['id']}/returns', companyId: widget.companyId) as List).cast<Map>();
+    if (!mounted) return;
     final returnedByLine = <String, int>{};
     for (final item in existingReturns) {
       for (final line in (item['lines'] as List? ?? const []).cast<Map>()) {
