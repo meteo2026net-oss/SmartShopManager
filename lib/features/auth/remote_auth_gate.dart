@@ -98,20 +98,30 @@ class RemoteWorkspaceScreen extends StatefulWidget {
   State<RemoteWorkspaceScreen> createState() => _RemoteWorkspaceScreenState();
 }
 
-class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen> {
+class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
+    with WidgetsBindingObserver {
   late Future<List<Map<String, dynamic>>> _companies;
   late final CashSyncService _cashSync;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _companies = WorkspaceRepository(widget.api).companies();
     _cashSync = CashSyncService(api: widget.api);
     unawaited(_cashSync.start());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_cashSync.syncNow());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_cashSync.dispose());
     super.dispose();
   }
