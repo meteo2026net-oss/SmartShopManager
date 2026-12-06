@@ -947,6 +947,11 @@ def transition_repair(
         raise HTTPException(status_code=409, detail=f"Invalid repair transition: {repair.status} -> {payload.status}")
 
     if payload.status == "completed":
+        warehouse = db.query(Warehouse).filter_by(
+            id=repair.warehouse_id, company_id=company_id, is_active=True
+        ).first()
+        if warehouse is None:
+            raise HTTPException(status_code=409, detail="Repair parts warehouse is unavailable")
         parts = db.query(RepairPart).filter_by(
             company_id=company_id, repair_order_id=repair.id
         ).order_by(RepairPart.product_id, RepairPart.id).all()
