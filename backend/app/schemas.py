@@ -51,6 +51,7 @@ class CompanyRead(BaseModel):
 
 
 class ProductCreate(BaseModel):
+    id: uuid.UUID | None = None
     sku: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=200)
     barcode: str | None = Field(default=None, max_length=120)
