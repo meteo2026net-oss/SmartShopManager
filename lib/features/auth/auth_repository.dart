@@ -45,6 +45,14 @@ class AuthRepository {
 
   Future<void> logout() => _sessionStore.clear();
 
+  /// Revokes every server-issued token for this account, then clears this device.
+  /// A network failure leaves the local session intact so the user is not
+  /// falsely told that server-side revocation succeeded.
+  Future<void> revokeAllSessions() async {
+    await _api.post('/api/v1/auth/revoke-sessions');
+    await _sessionStore.clear();
+  }
+
   Future<void> _saveToken(Map<String, dynamic> response) async {
     final token = response['access_token'];
     if (token is! String || token.isEmpty) {
