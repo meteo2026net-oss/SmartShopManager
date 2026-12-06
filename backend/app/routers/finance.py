@@ -188,7 +188,7 @@ def list_cash_transactions(
     company_id: uuid.UUID,
     account_id: uuid.UUID | None = None,
     direction: str | None = Query(default=None, pattern="^(in|out)$"),
-    limit: int = Query(default=100, ge=1, le=200),
+    limit: int = Query(default=500, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
