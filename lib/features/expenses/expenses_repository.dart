@@ -1,14 +1,21 @@
+import 'dart:async';
+
 // ignore_for_file: require_trailing_commas
 
 import 'package:smart_shop_manager/core/database/local_expenses_repository.dart';
 import 'package:smart_shop_manager/core/network/api_client.dart';
 
 class ExpensesRepository {
-  ExpensesRepository(this._api, {ExpensesLocalStore? local})
-      : _local = local ?? LocalExpensesRepository();
+  ExpensesRepository(
+    this._api, {
+    ExpensesLocalStore? local,
+    Future<void> Function()? syncNow,
+  })  : _local = local ?? LocalExpensesRepository(),
+        _syncNow = syncNow;
 
   final ApiClient _api;
   final ExpensesLocalStore _local;
+  final Future<void> Function()? _syncNow;
 
   Future<List<Map<String, dynamic>>> list(String companyId) async {
     try {
@@ -33,13 +40,18 @@ class ExpensesRepository {
     required String paymentMethod,
     String? branchId,
     String? idempotencyKey,
-  }) => _local.create(
-        companyId: companyId,
-        category: category,
-        description: description,
-        amountMinor: amountMinor,
-        paymentMethod: paymentMethod,
-        branchId: branchId,
-        idempotencyKey: idempotencyKey,
-      );
+  }) async {
+    final created = await _local.create(
+      companyId: companyId,
+      category: category,
+      description: description,
+      amountMinor: amountMinor,
+      paymentMethod: paymentMethod,
+      branchId: branchId,
+      idempotencyKey: idempotencyKey,
+    );
+    final sync = _syncNow;
+    if (sync != null) unawaited(sync());
+    return created;
+  }
 }
