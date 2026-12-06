@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
+import '../contacts/api_contacts_screen.dart';
 
 class ApiHomeScreen extends StatefulWidget {
   const ApiHomeScreen({required this.company, required this.api, super.key});
@@ -77,6 +78,24 @@ class _ApiHomeScreenState extends State<ApiHomeScreen> {
                 title: Text(widget.company['name']?.toString() ?? 'الشركة'),
                 subtitle: Text('الدور: ${widget.company['role'] ?? '—'} • العملة: ${widget.company['base_currency'] ?? '—'}'),
               )),
+              const SizedBox(height: 16),
+              Text('إدارة جهات الاتصال', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Card(child: Column(children: [
+                ListTile(
+                  leading: const Icon(Icons.people_alt_outlined),
+                  title: const Text('العملاء'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ApiContactsScreen(api: widget.api, companyId: widget.company['id'] as String, contactType: 'customer'))),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.local_shipping_outlined),
+                  title: const Text('الموردون'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ApiContactsScreen(api: widget.api, companyId: widget.company['id'] as String, contactType: 'supplier'))),
+                ),
+              ])),
               const SizedBox(height: 16),
               Text('المنتجات المحفوظة على الخادم', style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 8),
