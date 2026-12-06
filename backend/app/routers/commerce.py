@@ -1,0 +1,268 @@
+import uuid
+from collections import defaultdict
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..dependencies import get_current_user, require_company_membership
+from ..models import Branch, Product, StockMovement, User, Warehouse
+from ..commerce_models import (
+    InvoicePayment, OperatingExpense, PurchaseOrder, PurchaseOrderLine,
+    SalesInvoice, SalesInvoiceLine,
+)
+
+router = APIRouter(tags=["commerce"])
+
+
+class SaleLineInput(BaseModel):
+    product_id: uuid.UUID
+    quantity: int = Field(gt=0, le=100000)
+    unit_price_minor: int = Field(ge=0, le=1000000000)
+
+
+class SaleCreate(BaseModel):
+    branch_id: uuid.UUID
+    warehouse_id: uuid.UUID
+    invoice_number: str = Field(min_length=1, max_length=80)
+    customer_name: str | None = Field(default=None, max_length=160)
+    discount_minor: int = Field(default=0, ge=0)
+    lines: list[SaleLineInput] = Field(min_length=1, max_length=200)
+    initial_payment_minor: int = Field(default=0, ge=0)
+    payment_method: str = Field(default="cash", pattern="^(cash|card|bank_transfer|other)$")
+
+
+class PurchaseLineInput(BaseModel):
+    product_id: uuid.UUID
+    quantity: int = Field(gt=0, le=1000000)
+    unit_cost_minor: int = Field(ge=0, le=1000000000)
+
+
+class PurchaseCreate(BaseModel):
+    branch_id: uuid.UUID
+    warehouse_id: uuid.UUID
+    order_number: str = Field(min_length=1, max_length=80)
+    supplier_name: str = Field(min_length=2, max_length=180)
+    lines: list[PurchaseLineInput] = Field(min_length=1, max_length=200)
+
+
+class ReceiptLineInput(BaseModel):
+    order_line_id: uuid.UUID
+    quantity: int = Field(gt=0, le=1000000)
+
+
+class PurchaseReceive(BaseModel):
+    lines: list[ReceiptLineInput] = Field(min_length=1, max_length=200)
+    reference: str | None = Field(default=None, max_length=100)
+
+
+class ExpenseCreate(BaseModel):
+    branch_id: uuid.UUID | None = None
+    category: str = Field(min_length=2, max_length=60)
+    description: str = Field(min_length=2, max_length=2000)
+    amount_minor: int = Field(gt=0, le=1000000000)
+    payment_method: str = Field(pattern="^(cash|card|bank_transfer|other)$")
+
+
+def _company_branch_warehouse(db: Session, company_id: uuid.UUID, branch_id: uuid.UUID, warehouse_id: uuid.UUID):
+    branch = db.scalar(select(Branch).where(
+        Branch.id == branch_id, Branch.company_id == company_id, Branch.is_active.is_(True)
+    ))
+    warehouse = db.scalar(select(Warehouse).where(
+        Warehouse.id == warehouse_id, Warehouse.company_id == company_id, Warehouse.branch_id == branch_id
+    ))
+    if branch is None or warehouse is None:
+        raise HTTPException(status_code=404, detail="Branch or warehouse not found")
+    return branch, warehouse
+
+
+@router.get("/companies/{company_id}/sales")
+def list_sales(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db)
+    invoices = db.scalars(
+        select(SalesInvoice).where(SalesInvoice.company_id == company_id)
+        .order_by(SalesInvoice.created_at.desc()).limit(250)
+    ).all()
+    return [{
+        "id": str(row.id), "invoice_number": row.invoice_number,
+        "customer_name": row.customer_name, "subtotal_minor": row.subtotal_minor,
+        "discount_minor": row.discount_minor, "total_minor": row.total_minor,
+        "paid_minor": row.paid_minor, "status": row.status, "created_at": row.created_at.isoformat()
+    } for row in invoices]
+
+
+@router.post("/companies/{company_id}/sales", status_code=status.HTTP_201_CREATED)
+def create_sale(company_id: uuid.UUID, payload: SaleCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "cashier"})
+    _, warehouse = _company_branch_warehouse(db, company_id, payload.branch_id, payload.warehouse_id)
+
+    quantities = defaultdict(int)
+    products = {}
+    subtotal = 0
+    for line in payload.lines:
+        product = db.scalar(select(Product).where(
+            Product.id == line.product_id, Product.company_id == company_id, Product.is_active.is_(True)
+        ))
+        if product is None:
+            raise HTTPException(status_code=404, detail="A product was not found in this company")
+        products[line.product_id] = product
+        quantities[line.product_id] += line.quantity
+        subtotal += line.quantity * line.unit_price_minor
+
+    if payload.discount_minor > subtotal:
+        raise HTTPException(status_code=422, detail="Discount cannot exceed the subtotal")
+    total = subtotal - payload.discount_minor
+    if payload.initial_payment_minor > total:
+        raise HTTPException(status_code=422, detail="Initial payment cannot exceed invoice total")
+
+    for product_id, quantity in quantities.items():
+        current = db.scalar(select(func.coalesce(func.sum(StockMovement.quantity_delta), 0)).where(
+            StockMovement.company_id == company_id,
+            StockMovement.warehouse_id == warehouse.id,
+            StockMovement.product_id == product_id,
+        )) or 0
+        if int(current) < quantity:
+            raise HTTPException(status_code=409, detail=f"Insufficient stock for SKU {products[product_id].sku}")
+
+    invoice = SalesInvoice(
+        company_id=company_id, branch_id=payload.branch_id, warehouse_id=warehouse.id,
+        invoice_number=payload.invoice_number.strip(), customer_name=payload.customer_name,
+        subtotal_minor=subtotal, discount_minor=payload.discount_minor, total_minor=total,
+        paid_minor=payload.initial_payment_minor,
+        status="paid" if payload.initial_payment_minor == total else ("partial" if payload.initial_payment_minor else "unpaid"),
+        created_by=user.id,
+    )
+    db.add(invoice)
+    try:
+        db.flush()
+        for line in payload.lines:
+            db.add(SalesInvoiceLine(
+                invoice_id=invoice.id, product_id=line.product_id, quantity=line.quantity,
+                unit_price_minor=line.unit_price_minor, line_total_minor=line.quantity * line.unit_price_minor,
+            ))
+        for product_id, quantity in quantities.items():
+            db.add(StockMovement(
+                company_id=company_id, branch_id=payload.branch_id, warehouse_id=warehouse.id,
+                product_id=product_id, quantity_delta=-quantity, movement_type="sale",
+                reference_id=invoice.invoice_number, created_by=user.id,
+            ))
+        if payload.initial_payment_minor:
+            db.add(InvoicePayment(
+                company_id=company_id, invoice_id=invoice.id,
+                amount_minor=payload.initial_payment_minor, method=payload.payment_method,
+                received_by=user.id,
+            ))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Invoice number already exists or a related record changed") from None
+    db.refresh(invoice)
+    return {"id": str(invoice.id), "invoice_number": invoice.invoice_number,
+            "subtotal_minor": subtotal, "discount_minor": payload.discount_minor,
+            "total_minor": total, "paid_minor": invoice.paid_minor, "status": invoice.status}
+
+
+@router.get("/companies/{company_id}/purchases")
+def list_purchases(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db)
+    rows = db.scalars(select(PurchaseOrder).where(PurchaseOrder.company_id == company_id)
+                      .order_by(PurchaseOrder.created_at.desc()).limit(250)).all()
+    return [{"id": str(row.id), "order_number": row.order_number, "supplier_name": row.supplier_name,
+             "status": row.status, "created_at": row.created_at.isoformat()} for row in rows]
+
+
+@router.post("/companies/{company_id}/purchases", status_code=status.HTTP_201_CREATED)
+def create_purchase(company_id: uuid.UUID, payload: PurchaseCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
+    _, warehouse = _company_branch_warehouse(db, company_id, payload.branch_id, payload.warehouse_id)
+    for line in payload.lines:
+        product = db.scalar(select(Product).where(Product.id == line.product_id, Product.company_id == company_id, Product.is_active.is_(True)))
+        if product is None:
+            raise HTTPException(status_code=404, detail="A product was not found in this company")
+    order = PurchaseOrder(
+        company_id=company_id, branch_id=payload.branch_id, warehouse_id=warehouse.id,
+        order_number=payload.order_number.strip(), supplier_name=payload.supplier_name.strip(), created_by=user.id,
+    )
+    db.add(order)
+    try:
+        db.flush()
+        for line in payload.lines:
+            db.add(PurchaseOrderLine(
+                order_id=order.id, product_id=line.product_id, ordered_quantity=line.quantity,
+                received_quantity=0, unit_cost_minor=line.unit_cost_minor,
+            ))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Purchase order number already exists") from None
+    db.refresh(order)
+    return {"id": str(order.id), "order_number": order.order_number, "status": order.status}
+
+
+@router.post("/companies/{company_id}/purchases/{order_id}/receipts")
+def receive_purchase(company_id: uuid.UUID, order_id: uuid.UUID, payload: PurchaseReceive,
+                     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
+    order = db.scalar(select(PurchaseOrder).where(
+        PurchaseOrder.id == order_id, PurchaseOrder.company_id == company_id
+    ).with_for_update())
+    if order is None or order.status in {"received", "cancelled"}:
+        raise HTTPException(status_code=404, detail="Open purchase order not found")
+    requested_ids = [line.order_line_id for line in payload.lines]
+    if len(set(requested_ids)) != len(requested_ids):
+        raise HTTPException(status_code=422, detail="Each purchase line may appear only once per receipt")
+    lines = []
+    for item in payload.lines:
+        line = db.scalar(select(PurchaseOrderLine).where(
+            PurchaseOrderLine.id == item.order_line_id, PurchaseOrderLine.order_id == order.id
+        ).with_for_update())
+        if line is None:
+            raise HTTPException(status_code=404, detail="Purchase order line not found")
+        if item.quantity > line.ordered_quantity - line.received_quantity:
+            raise HTTPException(status_code=409, detail="Receipt exceeds the outstanding ordered quantity")
+        lines.append((line, item.quantity))
+
+    for line, quantity in lines:
+        line.received_quantity += quantity
+        db.add(StockMovement(
+            company_id=company_id, branch_id=order.branch_id, warehouse_id=order.warehouse_id,
+            product_id=line.product_id, quantity_delta=quantity, movement_type="purchase_receipt",
+            reference_id=payload.reference or order.order_number, created_by=user.id,
+        ))
+    all_lines = db.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.order_id == order.id)).all()
+    order.status = "received" if all(line.received_quantity == line.ordered_quantity for line in all_lines) else "partially_received"
+    db.commit()
+    return {"order_id": str(order.id), "status": order.status,
+            "received_now": sum(quantity for _, quantity in lines)}
+
+
+@router.get("/companies/{company_id}/expenses")
+def list_expenses(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db)
+    rows = db.scalars(select(OperatingExpense).where(OperatingExpense.company_id == company_id)
+                      .order_by(OperatingExpense.created_at.desc()).limit(500)).all()
+    return [{"id": str(row.id), "category": row.category, "description": row.description,
+             "amount_minor": row.amount_minor, "payment_method": row.payment_method,
+             "branch_id": str(row.branch_id) if row.branch_id else None,
+             "created_at": row.created_at.isoformat()} for row in rows]
+
+
+@router.post("/companies/{company_id}/expenses", status_code=status.HTTP_201_CREATED)
+def create_expense(company_id: uuid.UUID, payload: ExpenseCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "accountant"})
+    if payload.branch_id is not None:
+        branch = db.scalar(select(Branch).where(Branch.id == payload.branch_id, Branch.company_id == company_id))
+        if branch is None:
+            raise HTTPException(status_code=404, detail="Branch not found")
+    expense = OperatingExpense(
+        company_id=company_id, branch_id=payload.branch_id, category=payload.category.strip(),
+        description=payload.description.strip(), amount_minor=payload.amount_minor,
+        payment_method=payload.payment_method, created_by=user.id,
+    )
+    db.add(expense)
+    db.commit()
+    db.refresh(expense)
+    return {"id": str(expense.id), "amount_minor": expense.amount_minor, "category": expense.category}
