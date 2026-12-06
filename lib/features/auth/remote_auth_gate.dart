@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:smart_shop_manager/core/network/api_client.dart';
+import 'package:smart_shop_manager/core/database/cash_sync_service.dart';
 
 import 'package:smart_shop_manager/core/network/api_client_factory.dart';
 import 'package:smart_shop_manager/core/security/session_store.dart';
@@ -97,11 +98,20 @@ class RemoteWorkspaceScreen extends StatefulWidget {
 
 class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen> {
   late Future<List<Map<String, dynamic>>> _companies;
+  late final CashSyncService _cashSync;
 
   @override
   void initState() {
     super.initState();
     _companies = WorkspaceRepository(widget.api).companies();
+    _cashSync = CashSyncService(api: widget.api);
+    _cashSync.start();
+  }
+
+  @override
+  void dispose() {
+    _cashSync.dispose();
+    super.dispose();
   }
 
   Future<void> _logout() async {
