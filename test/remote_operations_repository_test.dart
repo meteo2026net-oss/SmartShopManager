@@ -470,6 +470,52 @@ void main() {
 
 }
 
+  test('RemoteOperationsRepository queues purchase order with stable IDs', () async {
+    final outbox = _RecordingOutbox();
+    var syncCalls = 0;
+    final api = ApiClient(baseUrl: 'https://api.example.test');
+    final repository = RemoteOperationsRepository(
+      api,
+      outbox: outbox,
+      syncNow: () async { syncCalls += 1; },
+    );
+
+    final orderId = await repository.queuePurchaseOrder(
+      'company-1',
+      branchId: 'branch-1',
+      warehouseId: 'warehouse-1',
+      orderNumber: 'PO-LOCAL-8',
+      supplierName: 'Supplier One',
+      productId: 'product-4',
+      quantity: 3,
+      unitCostMinor: 450,
+    );
+
+    expect(outbox.calls, 1);
+    expect(outbox.companyId, 'company-1');
+    expect(outbox.entityType, 'purchase_order_create');
+    expect(outbox.entityId, orderId);
+    expect(outbox.operation, 'create');
+    expect(outbox.idempotencyKey, orderId);
+    expect(outbox.payload, {
+      'id': orderId,
+      'branchId': 'branch-1',
+      'warehouseId': 'warehouse-1',
+      'orderNumber': 'PO-LOCAL-8',
+      'supplierName': 'Supplier One',
+      'lines': [
+        {
+          'id': (outbox.payload!['lines'] as List).first['id'],
+          'productId': 'product-4',
+          'quantity': 3,
+          'unitCostMinor': 450,
+        },
+      ],
+    });
+    expect(syncCalls, 1);
+    api.close();
+  });
+
 class _RecordingOutbox implements SyncOutboxRepository {
   int calls = 0;
   String? companyId;
