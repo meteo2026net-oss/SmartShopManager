@@ -31,6 +31,19 @@ class CashOutboxSender {
             'opening_balance_minor': _requiredInt(payload, 'openingBalanceMinor'),
           },
         );
+      case 'product':
+        return _api.post(
+          '/api/v1/companies/${entry.companyId}/products',
+          idempotencyKey: entry.idempotencyKey,
+          body: {
+            'id': _requiredString(payload, 'id'),
+            'sku': _requiredString(payload, 'sku'),
+            'name': _requiredString(payload, 'name'),
+            'barcode': payload['barcode'],
+            'unit_price_minor': _requiredInt(payload, 'unitPriceMinor'),
+            'cost_price_minor': _requiredInt(payload, 'costPriceMinor'),
+          },
+        );
       case 'cash_transaction':
         return _api.post(
           '/api/v1/companies/${entry.companyId}/cash/transactions',
