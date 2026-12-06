@@ -19,8 +19,13 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_production_secrets(self):
         if self.app_env.lower() == "production":
-            if len(self.jwt_secret_key) < 48 or self.jwt_secret_key.startswith("development-only"):
-                raise ValueError("Production requires a unique JWT secret of at least 48 characters")
+            if (
+                len(self.jwt_secret_key) < 48
+                or self.jwt_secret_key.startswith("development-only")
+                or "REPLACE_WITH" in self.jwt_secret_key
+                or "CHANGE_ME" in self.jwt_secret_key
+            ):
+                raise ValueError("Production requires a unique random JWT secret of at least 48 characters")
             if not self.database_url.startswith("postgresql+psycopg://"):
                 raise ValueError("Production DATABASE_URL must use PostgreSQL with psycopg")
         return self
