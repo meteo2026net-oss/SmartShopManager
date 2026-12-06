@@ -1,11 +1,23 @@
 // ignore_for_file: require_trailing_commas
 
+import 'dart:async';
+
+import 'package:uuid/uuid.dart';
+import 'package:smart_shop_manager/core/database/sync_outbox_repository.dart';
 import 'package:smart_shop_manager/core/network/api_client.dart';
 
 class RemoteOperationsRepository {
-  RemoteOperationsRepository(this._api);
+  RemoteOperationsRepository(
+    this._api, {
+    SyncOutboxRepository? outbox,
+    Future<void> Function()? syncNow,
+  })  : _outbox = outbox ?? SyncOutboxRepository(),
+        _syncNow = syncNow;
 
   final ApiClient _api;
+  final SyncOutboxRepository _outbox;
+  final Future<void> Function()? _syncNow;
+  static const _uuid = Uuid();
 
   Future<List<Map<String, dynamic>>> branches(String companyId) async =>
       _list(await _api.get('/api/v1/companies/$companyId/branches'));
@@ -108,6 +120,38 @@ class RemoteOperationsRepository {
     String companyId, String orderId,
   ) => _api.get('/api/v1/companies/$companyId/purchases/$orderId');
 
+
+  /// Persists a payment locally before attempting network delivery.
+  /// The same UUID is retained as the server idempotency key for every retry.
+  Future<String> queuePayment(
+    String companyId,
+    String invoiceId, {
+    required int amountMinor,
+    required String method,
+    String? reference,
+  }) async {
+    if (amountMinor <= 0 || invoiceId.trim().isEmpty) {
+      throw ArgumentError('Invoice and positive payment amount are required');
+    }
+    final operationId = _uuid.v4();
+    await _outbox.enqueue(
+      companyId: companyId,
+      entityType: 'sale_payment',
+      entityId: operationId,
+      operation: 'create',
+      idempotencyKey: operationId,
+      payload: {
+        'invoiceId': invoiceId,
+        'amountMinor': amountMinor,
+        'method': method,
+        if (reference != null && reference.trim().isNotEmpty)
+          'reference': reference.trim(),
+      },
+    );
+    final sync = _syncNow;
+    if (sync != null) unawaited(sync());
+    return operationId;
+  }
 
   Future<Map<String, dynamic>> addPayment(
     String companyId,
