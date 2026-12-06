@@ -95,3 +95,42 @@ def test_replayed_invoice_payment_does_not_collect_twice():
     assert replay.status_code == 201, replay.text
     assert replay.json() == first.json()
     assert replay.json()["paid_minor"] == 900
+
+
+def test_replayed_stock_adjustment_is_applied_only_once():
+    headers, company_id, branch, warehouse_id, product_id = _workspace()
+    adjustment_headers = {**headers, "Idempotency-Key": "stock-adjustment-retry-001"}
+    url = f"/api/v1/companies/{company_id}/stock/adjustments"
+    payload = {
+        "branch_id": branch["id"],
+        "warehouse_id": warehouse_id,
+        "product_id": product_id,
+        "quantity_delta": 2,
+        "reason": "Cycle count correction",
+    }
+    first = client.post(url, headers=adjustment_headers, json=payload)
+    replay = client.post(url, headers=adjustment_headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+    stock = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers)
+    assert stock.status_code == 200
+    assert stock.json()[0]["quantity"] == 10
+
+
+def test_stock_adjustment_key_rejects_changed_payload():
+    headers, company_id, branch, warehouse_id, product_id = _workspace()
+    adjustment_headers = {**headers, "Idempotency-Key": "stock-adjustment-retry-002"}
+    url = f"/api/v1/companies/{company_id}/stock/adjustments"
+    payload = {
+        "branch_id": branch["id"],
+        "warehouse_id": warehouse_id,
+        "product_id": product_id,
+        "quantity_delta": 1,
+        "reason": "Cycle count correction",
+    }
+    first = client.post(url, headers=adjustment_headers, json=payload)
+    changed = {**payload, "quantity_delta": 3}
+    replay = client.post(url, headers=adjustment_headers, json=changed)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 409
