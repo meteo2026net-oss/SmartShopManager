@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .routers import auth, catalog, commerce, finance, repairs, stock, workspaces
+from .routers import accounting, auth, catalog, commerce, finance, repairs, stock, workspaces
 
 settings = get_settings()
 app = FastAPI(
@@ -26,6 +26,7 @@ app.include_router(catalog.router, prefix=settings.api_v1_prefix)
 app.include_router(stock.router, prefix=settings.api_v1_prefix)
 app.include_router(commerce.router, prefix=settings.api_v1_prefix)
 app.include_router(finance.router, prefix=settings.api_v1_prefix)
+app.include_router(accounting.router, prefix=settings.api_v1_prefix)
 app.include_router(repairs.router, prefix=settings.api_v1_prefix)
 
 
