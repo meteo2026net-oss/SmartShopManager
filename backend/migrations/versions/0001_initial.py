@@ -20,6 +20,16 @@ def upgrade():
     op.create_table("products", sa.Column("id", sa.String(36), primary_key=True), sa.Column("company_id", sa.String(36), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False), sa.Column("sku", sa.String(80), nullable=False), sa.Column("name", sa.String(180), nullable=False), sa.Column("barcode", sa.String(100)), sa.Column("unit_price_minor", sa.Integer(), nullable=False, server_default="0"), sa.Column("cost_price_minor", sa.Integer(), nullable=False, server_default="0"), sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()), sa.Column("created_at", sa.DateTime(timezone=True), nullable=False), sa.UniqueConstraint("company_id", "sku", name="uq_product_company_sku"))
     op.create_index("ix_products_company_id", "products", ["company_id"])
 
+    # Tenant isolation is enforced inside PostgreSQL, not only by UI filters.
+    for table in ("branches", "products"):
+        op.execute(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY')
+        op.execute(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY')
+        op.execute(
+            f'''CREATE POLICY "{table}_company_isolation" ON "{table}"
+            USING (company_id = current_setting('app.current_company_id', true))
+            WITH CHECK (company_id = current_setting('app.current_company_id', true))'''
+        )
+
 
 def downgrade():
     op.drop_table("products")
