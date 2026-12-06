@@ -2,7 +2,7 @@ import hashlib
 import json
 import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -57,8 +57,15 @@ class StockAdjustment(BaseModel):
     branch_id: uuid.UUID
     warehouse_id: uuid.UUID
     product_id: uuid.UUID
-    quantity_delta: int = Field(ne=0, ge=-1_000_000, le=1_000_000)
+    quantity_delta: int = Field(ge=-1_000_000, le=1_000_000)
     reason: str = Field(min_length=3, max_length=240)
+
+    @field_validator("quantity_delta")
+    @classmethod
+    def quantity_delta_must_be_nonzero(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("quantity_delta must not be zero")
+        return value
 
 
 class StockTransfer(BaseModel):
