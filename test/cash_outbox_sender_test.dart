@@ -189,8 +189,8 @@ void main() {
   test('unsupported local entities fail explicitly instead of false sync', () async {
     final api = ApiClient(baseUrl: 'https://api.example.test');
     final sender = CashOutboxSender(api);
-    await expectLater(
-      sender(entry(entityType: 'stock_transfer', payload: {'transferId': 't1'})),
+    expect(
+      () => sender(entry(entityType: 'stock_transfer', payload: {'transferId': 't1'})),
       throwsUnsupportedError,
     );
     api.close();
