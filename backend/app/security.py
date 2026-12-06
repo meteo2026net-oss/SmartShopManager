@@ -20,22 +20,31 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
 
 
-def create_access_token(user_id: UUID) -> tuple[str, int]:
+def create_access_token(user_id: UUID, token_version: int = 0) -> tuple[str, int]:
     settings = get_settings()
     expires_in = settings.access_token_minutes * 60
-    expires = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(seconds=expires_in)
     token = jwt.encode(
-        {"sub": str(user_id), "iat": datetime.now(timezone.utc), "exp": expires},
+        {
+            "sub": str(user_id),
+            "ver": token_version,
+            "iat": now,
+            "exp": expires,
+        },
         settings.jwt_secret_key,
         algorithm=settings.jwt_algorithm,
     )
     return token, expires_in
 
 
-def decode_access_token(token: str) -> UUID:
+def decode_access_token(token: str) -> tuple[UUID, int]:
     settings = get_settings()
     payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
     subject = payload.get("sub")
     if not subject:
         raise ValueError("Token subject is missing")
-    return UUID(subject)
+    version = payload.get("ver", 0)
+    if not isinstance(version, int) or version < 0:
+        raise ValueError("Token version is invalid")
+    return UUID(subject), version
