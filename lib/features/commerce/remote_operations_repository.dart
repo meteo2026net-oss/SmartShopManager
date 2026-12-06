@@ -49,6 +49,37 @@ class RemoteOperationsRepository {
   Future<List<Map<String, dynamic>>> stock(String companyId) async =>
       _list(await _api.get('/api/v1/companies/$companyId/stock'));
 
+
+  Future<Map<String, dynamic>> adjustStock(
+    String companyId, {
+    required String branchId,
+    required String warehouseId,
+    required String productId,
+    required int quantityDelta,
+    required String reason,
+  }) => _api.post('/api/v1/companies/$companyId/stock/adjustments', body: {
+        'branch_id': branchId,
+        'warehouse_id': warehouseId,
+        'product_id': productId,
+        'quantity_delta': quantityDelta,
+        'reason': reason,
+      });
+
+  Future<Map<String, dynamic>> transferStock(
+    String companyId, {
+    required String branchId,
+    required String sourceWarehouseId,
+    required String destinationWarehouseId,
+    required String productId,
+    required int quantity,
+  }) => _api.post('/api/v1/companies/$companyId/stock/transfers', body: {
+        'branch_id': branchId,
+        'source_warehouse_id': sourceWarehouseId,
+        'destination_warehouse_id': destinationWarehouseId,
+        'product_id': productId,
+        'quantity': quantity,
+      });
+
   Future<List<Map<String, dynamic>>> sales(String companyId) async =>
       _list(await _api.get('/api/v1/companies/$companyId/sales'));
 
