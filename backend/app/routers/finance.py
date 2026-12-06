@@ -188,6 +188,32 @@ def create_cash_transaction(
     )
     db.add(transaction)
     db.flush()
+
+    # Keep every manual cash movement in the double-entry ledger. The
+    # clearing account deliberately holds unclassified movements until
+    # reconciliation assigns the proper receivable, income, payable or expense.
+    chart = ensure_default_chart(db, company_id)
+    cash_account = chart["SYS-CASH"] if account.account_type == "cash" else chart["SYS-BANK"]
+    clearing_account = chart["SYS-CASH-CLEARING"]
+    if payload.direction == "in":
+        journal_lines = [
+            (cash_account, payload.amount_minor, 0),
+            (clearing_account, 0, payload.amount_minor),
+        ]
+    else:
+        journal_lines = [
+            (clearing_account, payload.amount_minor, 0),
+            (cash_account, 0, payload.amount_minor),
+        ]
+    post_system_journal(
+        db,
+        company_id=company_id,
+        user_id=user.id,
+        entry_number=f"SYS-CASH-MOVE-{transaction.id.hex}",
+        description=f"Cash movement — {transaction.category}",
+        reference=str(transaction.id),
+        lines=journal_lines,
+    )
     response = {
         "id": str(transaction.id), "account_id": str(account.id),
         "direction": transaction.direction, "amount_minor": transaction.amount_minor,
