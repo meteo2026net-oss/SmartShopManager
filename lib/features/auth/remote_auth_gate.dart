@@ -21,6 +21,8 @@ import 'package:smart_shop_manager/features/expenses/remote_expenses_screen.dart
 import 'package:smart_shop_manager/features/finance/remote_cash_screen.dart';
 import 'package:smart_shop_manager/features/repairs/remote_repairs_repository.dart';
 import 'package:smart_shop_manager/features/repairs/remote_repairs_screen.dart';
+import 'package:smart_shop_manager/features/reports/remote_reports_repository.dart';
+import 'package:smart_shop_manager/features/reports/remote_reports_screen.dart';
 import 'package:smart_shop_manager/features/workspaces/workspace_repository.dart';
 
 class RemoteAuthGate extends StatefulWidget {
@@ -251,6 +253,23 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen> {
                             currencyCode: currency,
                             repository: ExpensesRepository(widget.api),
                             loadBranches: () => WorkspaceRepository(widget.api).branches(companyId),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.analytics_outlined),
+                      title: const Text('التقارير المركزية'),
+                      subtitle: const Text('مؤشرات المبيعات والتحصيل والمصروفات والمخزون والصيانة'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => RemoteReportsScreen(
+                            companyId: companyId,
+                            currencyCode: currency,
+                            repository: RemoteReportsRepository(widget.api),
                           ),
                         ),
                       ),
