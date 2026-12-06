@@ -24,6 +24,17 @@ class EmployeeRepository {
     },);
   }
 
+  Future<Map<String, dynamic>> updateActive(
+    String companyId,
+    String membershipId, {
+    required bool isActive,
+  }) {
+    return _api.patch(
+      '/api/v1/companies/$companyId/members/$membershipId/active',
+      body: {'is_active': isActive},
+    );
+  }
+
   Future<Map<String, dynamic>> updateRole(
     String companyId,
     String membershipId, {
