@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..accounting_service import ensure_default_chart
 from ..database import get_db
 from ..dependencies import get_current_user, require_company_membership
 from ..ledger_models import JournalEntry, JournalEntryLine, LedgerAccount
@@ -56,6 +57,8 @@ class JournalEntryCreate(BaseModel):
 @router.get("/companies/{company_id}/accounting/accounts")
 def list_ledger_accounts(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_company_membership(company_id, user, db)
+    ensure_default_chart(db, company_id)
+    db.commit()
     rows = db.scalars(
         select(LedgerAccount).where(LedgerAccount.company_id == company_id)
         .order_by(LedgerAccount.code)
