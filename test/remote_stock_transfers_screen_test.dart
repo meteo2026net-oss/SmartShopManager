@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use, require_trailing_commas
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
