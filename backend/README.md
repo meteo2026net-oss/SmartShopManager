@@ -25,6 +25,7 @@ This is the first central API foundation for the Flutter client.
 - `GET/POST /api/v1/companies/{company_id}/accounting/accounts` — company chart of accounts.
 - `GET/POST /api/v1/companies/{company_id}/accounting/journal` — immutable posted double-entry journals; debit and credit totals must match.
 - `GET /api/v1/companies/{company_id}/accounting/trial-balance` — account totals and debit/credit balance check.
+- `POST /api/v1/companies/{company_id}/accounting/journal/{entry_id}/reverse` — creates one immutable reversing entry; an original entry can be reversed only once.
 
 ## Local development
 
