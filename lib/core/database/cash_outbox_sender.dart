@@ -18,6 +18,28 @@ class CashOutboxSender {
 
     final payload = entry.payload;
     switch (entry.entityType) {
+      case 'purchase_receipt':
+        final lines = payload['lines'];
+        if (lines is! List || lines.isEmpty) {
+          throw const FormatException('Purchase receipt payload requires at least one line');
+        }
+        final orderId = _requiredString(payload, 'purchaseOrderId');
+        return _api.post(
+          '/api/v1/companies/${entry.companyId}/purchases/$orderId/receipts',
+          idempotencyKey: entry.idempotencyKey,
+          body: {
+            'reference': payload['reference'],
+            'lines': lines.map((value) {
+              if (value is! Map<String, dynamic>) {
+                throw const FormatException('Purchase receipt line must be an object');
+              }
+              return {
+                'order_line_id': _requiredString(value, 'orderLineId'),
+                'quantity': _requiredInt(value, 'quantity'),
+              };
+            }).toList(growable: false),
+          },
+        );
       case 'purchase_order_create':
         final lines = payload['lines'];
         if (lines is! List || lines.isEmpty) {
