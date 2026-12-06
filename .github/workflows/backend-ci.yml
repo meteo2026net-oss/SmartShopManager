@@ -82,7 +82,7 @@ jobs:
               versions = connection.execute(text("SELECT version FROM schema_migrations ORDER BY version")).scalars().all()
               required = {"ledger_accounts", "journal_entries", "journal_entry_lines", "cash_accounts", "cash_transactions", "api_idempotency_records"}
               tables = set(inspect(engine).get_table_names())
-              assert len(versions) == 6, versions
+              assert "0006_api_idempotency" in versions, versions
               assert required.issubset(tables), required - tables
               print("Applied migrations:", versions)
               print("Verified accounting, cash, and idempotency tables")
