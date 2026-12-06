@@ -145,7 +145,7 @@ void main() {
       client: MockClient((request) async => http.Response(
         jsonEncode({'items': [{'id': 'tx-1', 'amount_minor': 2400}]}),
         200,
-      )),
+      ),),
     );
     final liveRepository = FinanceRepository(
       liveApi,
