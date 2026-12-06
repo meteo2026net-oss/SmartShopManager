@@ -470,7 +470,11 @@ class RemoteOperationsRepository {
     final key = '$companyId|$path';
     try {
       final result = _list(await _api.get(path));
-      await _storeCache(companyId, key, result);
+      try {
+        await _storeCache(companyId, key, result);
+      } catch (_) {
+        // A local cache failure must not hide a successful API response.
+      }
       return result;
     } catch (_) {
       final cached = await _readCache(key);
@@ -484,7 +488,11 @@ class RemoteOperationsRepository {
     final key = '$companyId|$path';
     try {
       final result = await _api.get(path);
-      await _storeCache(companyId, key, result);
+      try {
+        await _storeCache(companyId, key, result);
+      } catch (_) {
+        // A local cache failure must not hide a successful API response.
+      }
       return result;
     } catch (_) {
       final cached = await _readCache(key);
