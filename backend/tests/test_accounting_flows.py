@@ -79,7 +79,7 @@ def test_journal_rejects_unbalanced_and_cross_company_accounts():
             {"account_id": cash, "debit_minor": 0, "credit_minor": 1000},
         ],
     })
-    assert foreign.status_code == 422
+    assert foreign.status_code == 404  # Tenant membership is checked before foreign account details are disclosed.
 
 
 def test_accounting_reads_are_tenant_scoped():
