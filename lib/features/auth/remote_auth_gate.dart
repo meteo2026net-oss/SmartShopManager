@@ -273,7 +273,7 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
                           builder: (_) => RemoteExpensesScreen(
                             companyId: companyId,
                             currencyCode: currency,
-                            repository: ExpensesRepository(widget.api),
+                            repository: ExpensesRepository(widget.api, syncNow: _cashSync.syncNow),
                             loadBranches: () => WorkspaceRepository(widget.api).branches(companyId),
                           ),
                         ),
