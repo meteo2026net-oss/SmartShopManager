@@ -88,7 +88,7 @@ class RemoteOperationsRepository {
     required int quantity,
     String? idempotencyKey,
   }) => _api.post('/api/v1/companies/$companyId/stock/transfers',
-      idempotencyKey: idempotencyKey, body: {
+      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
         'branch_id': branchId,
         'source_warehouse_id': sourceWarehouseId,
         'destination_warehouse_id': destinationWarehouseId,
@@ -165,7 +165,7 @@ class RemoteOperationsRepository {
     String? idempotencyKey,
   }) => _api.post(
         '/api/v1/companies/$companyId/sales/$invoiceId/payments',
-        idempotencyKey: idempotencyKey,
+        idempotencyKey: idempotencyKey ?? _uuid.v4(),
         body: {
           'amount_minor': amountMinor,
           'method': method,
@@ -185,7 +185,7 @@ class RemoteOperationsRepository {
     required String paymentMethod,
     String? idempotencyKey,
   }) => _api.post('/api/v1/companies/$companyId/sales',
-      idempotencyKey: idempotencyKey, body: {
+      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
         'branch_id': branchId,
         'warehouse_id': warehouseId,
         'invoice_number': invoiceNumber,
@@ -211,7 +211,7 @@ class RemoteOperationsRepository {
     required int unitCostMinor,
     String? idempotencyKey,
   }) => _api.post('/api/v1/companies/$companyId/purchases',
-      idempotencyKey: idempotencyKey, body: {
+      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
         'branch_id': branchId,
         'warehouse_id': warehouseId,
         'order_number': orderNumber,
@@ -233,7 +233,7 @@ class RemoteOperationsRepository {
     String? idempotencyKey,
   }) => _api.post(
         '/api/v1/companies/$companyId/purchases/$orderId/receipts',
-        idempotencyKey: idempotencyKey,
+        idempotencyKey: idempotencyKey ?? _uuid.v4(),
         body: {
           'lines': [
             {'order_line_id': orderLineId, 'quantity': quantity}
