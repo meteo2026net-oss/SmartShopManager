@@ -13,7 +13,7 @@
 - [x] التنقل والثيم ودعم RTL والتعريب.
 - [x] مخطط SQLite المحلي الأولي.
 - [x] عمليات أولية لتسجيل الشركة والفرع والمنتج.
-- [ ] تسجيل الدخول وإدارة الجلسة.
+- [x] تسجيل الدخول الأولي وإدارة رمز جلسة JWT عبر API (تحتاج دورة الجلسة الإنتاجية إلى استكمال).
 - [ ] الشركات والفروع والأدوار والصلاحيات.
 - [x] ترحيل SQLite إلى الإصدار 3 لإضافة سجلات العملاء والموردين مع عزل company_id.
 - [x] مستودع محلي لإنشاء العملاء والموردين واستعراضهم وأرشفتهم مع أحداث outbox.
@@ -44,13 +44,51 @@
 - [ ] الصناديق والمصروفات والديون والتقارير المالية.
 
 ## المرحلة 4 — التكامل والإصدار
-- [ ] API وقاعدة PostgreSQL ومراجعة عزل الشركات.
+- [x] تأسيس FastAPI وPostgreSQL وAlembic مع تسجيل الدخول وعضوية الشركة ونقاط API أولية.
+- [x] سياسات PostgreSQL RLS أولية لعزل الفروع والمنتجات.
+- [ ] نشر الخادم على بيئة مستضافة مع أسرار آمنة واختبارات RLS فعلية.
 - [x] SQLite ومخطط طابور تغييرات محلي قابل لإعادة المحاولة.
-- [ ] محرك المزامنة الفعلي وحل تعارضات الأجهزة.
+- [ ] محرك المزامنة الفعلي وحل تعارضات الأجهزة وربط الوحدات المحلية بالخادم.
 - [ ] Google Drive للمرفقات والنسخ الاحتياطية.
 - [ ] الطباعة والتصدير PDF/Excel.
-- [ ] اختبارات شاملة وبناء Android Release.
+- [x] اختبارات أولية للخادم (تسجيل/دخول/عزل العضوية/المنتجات) وCI مستقل.
+- [ ] اختبارات شاملة بين Flutter وPostgreSQL وبناء Android Release مهيأ بعنوان الخادم.
 - [ ] توثيق التثبيت والنشر والاستعادة.
 
 ## معيار إعلان الإنجاز
 لا توضع علامة مكتمل إلا بعد وجود تنفيذ في المستودع ودليل اختبار أو تحقق مناسب. لا يعتبر وجود الوثائق وحده إنجازاً وظيفياً.
+
+
+## Backend domain APIs (in progress)
+
+- [x] Tenant-scoped customers and suppliers API with archive support
+- [x] Flutter customer and supplier screens backed by the API
+- [x] Sales invoice draft/list/post API with integer minor-unit money and fractional quantity representation
+- [x] Flutter sales invoice screen connected to the API
+- [x] PostgreSQL RLS and composite tenant references for sales invoices and lines
+- [x] Cloud warehouse registry and tenant-scoped append-only stock movement ledger with derived balances, idempotency keys, and negative-stock guard
+- [x] Link invoice posting to a selected warehouse in one atomic transaction, with stock checks, row locks, and idempotent issue references
+- [ ] Payment allocation, receipts, refunds, and customer balances
+- [ ] Purchase orders, receiving, and supplier balances
+- [ ] Repair workflow and parts usage
+- [ ] Offline outbox, idempotency, retry, and conflict resolution
+- [ ] Production PostgreSQL RLS integration tests and hosted deployment
+
+
+- [x] Backend warehouse and stock ledger endpoints with tenant-isolation, idempotency, balance, and insufficient-stock tests (pending CI validation)
+
+- [x] Flutter inventory screen connected to warehouse, balance, and movement APIs
+- [x] Flutter sales flow selects a warehouse for invoice posting
+- [ ] Payment receipts, cash accounts, customer balances, and returns workflow
+
+- [x] Cash accounts, incoming/outgoing transaction ledger, customer receipts, and derived account/customer balances
+- [ ] Supplier balances and purchase-order settlement
+- [ ] Returns, refunds, and cash reversal workflow
+
+- [x] Supplier purchase orders with partial/full receiving and atomic stock ledger integration
+- [ ] Supplier balances and purchase invoice settlement
+
+- [x] Repair tickets with lifecycle transitions and atomic spare-part stock consumption
+- [ ] Repair labor billing, warranty claims, and service history attachments
+
+- [x] Sales returns with stock restoration, return credit, and optional atomic cash refunds

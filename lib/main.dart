@@ -14,6 +14,8 @@ import 'features/repairs/repairs_screen.dart';
 import 'features/branches/branches_screen.dart';
 import 'features/reports/reports_screen.dart';
 import 'features/finance/cash_screen.dart';
+import 'features/dashboard/api_entry_screen.dart';
+import 'core/network/api_client.dart';
 
 
 void main() {
@@ -39,7 +41,7 @@ class SmartShopManagerApp extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF176B5B)),
       scaffoldBackgroundColor: const Color(0xFFF5F7F6),
     ),
-    home: const _BootstrapScreen(),
+    home: ApiClient.baseUrl.isNotEmpty ? const ApiEntryScreen() : const _BootstrapScreen(),
   );
 }
 
