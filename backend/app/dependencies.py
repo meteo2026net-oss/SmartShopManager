@@ -29,5 +29,6 @@ def require_company_membership(company_id: str = Header(alias="X-Company-ID"), u
     if membership is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No access to this company")
     # Transaction-local context is consumed by PostgreSQL RLS policies.
-    db.execute(text("SELECT set_config('app.current_company_id', :company_id, true)"), {"company_id": company_id})
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT set_config('app.current_company_id', :company_id, true)"), {"company_id": company_id})
     return user, company_id, membership.role
