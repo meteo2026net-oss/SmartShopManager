@@ -28,6 +28,7 @@ class CashAccountCreate(BaseModel):
 
 
 class CashTransactionCreate(BaseModel):
+    id: uuid.UUID | None = None
     account_id: uuid.UUID
     direction: str = Field(pattern="^(in|out)$")
     category: str = Field(min_length=2, max_length=80)
@@ -225,6 +226,7 @@ def create_cash_transaction(
         raise HTTPException(status_code=409, detail="Insufficient account balance")
     resulting_balance = balance + (payload.amount_minor if payload.direction == "in" else -payload.amount_minor)
     transaction = CashTransaction(
+        id=payload.id or uuid.uuid4(),
         company_id=company_id, branch_id=account.branch_id, account_id=account.id,
         direction=payload.direction, category=payload.category.strip(),
         amount_minor=payload.amount_minor, currency_code=currency,
