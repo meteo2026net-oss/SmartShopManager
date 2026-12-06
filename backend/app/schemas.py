@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class WorkspaceCreate(BaseModel):
@@ -159,11 +159,17 @@ class WarehouseResponse(BaseModel):
 class StockMovementCreate(BaseModel):
     warehouse_id: str = Field(min_length=1, max_length=36)
     product_id: str = Field(min_length=1, max_length=36)
-    quantity_delta_milli: int = Field(ne=0, le=1000000000, ge=-1000000000)
+    quantity_delta_milli: int = Field(le=1000000000, ge=-1000000000)
     movement_type: Literal["receipt", "issue", "adjustment", "return"]
     reference: str | None = Field(default=None, max_length=100)
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=100)
     notes: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def quantity_must_be_nonzero(self):
+        if self.quantity_delta_milli == 0:
+            raise ValueError("quantity_delta_milli must not be zero")
+        return self
 
 
 class StockMovementResponse(BaseModel):
