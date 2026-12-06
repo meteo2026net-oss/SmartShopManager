@@ -197,3 +197,33 @@ void main() {
     expect(result['received_now'], 2);
     api.close();
   });
+
+
+  test('RemoteOperationsRepository creates an idempotent purchase order', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/purchases');
+      expect(request.headers['idempotency-key'], 'purchase-create-123');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['order_number'], 'PO-100');
+      expect(body['lines'], [
+        {'product_id': 'product-1', 'quantity': 5, 'unit_cost_minor': 400}
+      ]);
+      return http.Response(jsonEncode({'id': 'order-1'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+    final result = await repository.createPurchase(
+      'company-1',
+      branchId: 'branch-1',
+      warehouseId: 'warehouse-1',
+      orderNumber: 'PO-100',
+      supplierName: 'Supplier',
+      productId: 'product-1',
+      quantity: 5,
+      unitCostMinor: 400,
+      idempotencyKey: 'purchase-create-123',
+    );
+    expect(result['id'], 'order-1');
+    api.close();
+  });
