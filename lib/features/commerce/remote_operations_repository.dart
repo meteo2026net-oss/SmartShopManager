@@ -277,6 +277,53 @@ class RemoteOperationsRepository {
         'payment_method': paymentMethod,
       });
 
+  /// Queues purchase orders with stable order and line IDs. A later receipt
+  /// can safely reference these IDs after the ordered outbox operation syncs.
+  Future<String> queuePurchaseOrder(
+    String companyId, {
+    required String branchId,
+    required String warehouseId,
+    required String orderNumber,
+    required String supplierName,
+    required String productId,
+    required int quantity,
+    required int unitCostMinor,
+  }) async {
+    if (companyId.trim().isEmpty || branchId.trim().isEmpty ||
+        warehouseId.trim().isEmpty || orderNumber.trim().isEmpty ||
+        supplierName.trim().length < 2 || productId.trim().isEmpty ||
+        quantity <= 0 || unitCostMinor < 0) {
+      throw ArgumentError('A valid supplier, product, warehouse, quantity, and cost are required');
+    }
+    final orderId = _uuid.v4();
+    final lineId = _uuid.v4();
+    await _outbox.enqueue(
+      companyId: companyId,
+      entityType: 'purchase_order_create',
+      entityId: orderId,
+      operation: 'create',
+      idempotencyKey: orderId,
+      payload: {
+        'id': orderId,
+        'branchId': branchId,
+        'warehouseId': warehouseId,
+        'orderNumber': orderNumber,
+        'supplierName': supplierName.trim(),
+        'lines': [
+          {
+            'id': lineId,
+            'productId': productId,
+            'quantity': quantity,
+            'unitCostMinor': unitCostMinor,
+          },
+        ],
+      },
+    );
+    final sync = _syncNow;
+    if (sync != null) unawaited(sync().catchError((Object _) {}));
+    return orderId;
+  }
+
   Future<Map<String, dynamic>> createPurchase(
     String companyId, {
     required String branchId,
