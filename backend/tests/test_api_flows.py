@@ -260,3 +260,17 @@ def test_stock_adjustments_and_warehouse_transfers_preserve_balances():
               "destination_warehouse_id": second_id, "product_id": product_id, "quantity": 99},
     )
     assert insufficient.status_code == 409
+    unchanged = client.get(
+        f"/api/v1/companies/{company_id}/stock", headers=headers
+    ).json()
+    unchanged_quantities = {row["warehouse_id"]: row["quantity"] for row in unchanged}
+    assert unchanged_quantities[main_id] == 6
+    assert unchanged_quantities[second_id] == 3
+
+    same_warehouse = client.post(
+        f"/api/v1/companies/{company_id}/stock/transfers",
+        headers=headers,
+        json={"branch_id": branch["id"], "source_warehouse_id": main_id,
+              "destination_warehouse_id": main_id, "product_id": product_id, "quantity": 1},
+    )
+    assert same_warehouse.status_code == 422
