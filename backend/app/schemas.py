@@ -214,6 +214,7 @@ class CashTransactionCreate(BaseModel):
     amount_minor: int = Field(gt=0, le=1000000000000)
     payment_method: Literal["cash", "card", "bank", "other"] = "cash"
     sale_id: str | None = Field(default=None, max_length=36)
+    sales_return_id: str | None = Field(default=None, max_length=36)
     contact_id: str | None = Field(default=None, max_length=36)
     reference: str | None = Field(default=None, max_length=100)
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=100)
@@ -226,6 +227,7 @@ class CashTransactionResponse(BaseModel):
     company_id: str
     cash_account_id: str
     sale_id: str | None
+    sales_return_id: str | None
     contact_id: str | None
     direction: str
     amount_minor: int
@@ -369,3 +371,42 @@ class RepairResponse(BaseModel):
     completed_at: datetime | None
     delivered_at: datetime | None
     parts: list[RepairPartResponse]
+
+
+class SalesReturnLineCreate(BaseModel):
+    sale_line_id: str = Field(min_length=1, max_length=36)
+    quantity_milli: int = Field(gt=0, le=1000000000)
+
+
+class SalesReturnCreate(BaseModel):
+    return_number: str = Field(min_length=1, max_length=64)
+    warehouse_id: str = Field(min_length=1, max_length=36)
+    reason: str = Field(min_length=3, max_length=1000)
+    idempotency_key: str = Field(min_length=1, max_length=100)
+    lines: list[SalesReturnLineCreate] = Field(min_length=1, max_length=200)
+    refund_minor: int = Field(default=0, ge=0)
+    cash_account_id: str | None = Field(default=None, max_length=36)
+    payment_method: Literal["cash", "card", "bank", "other"] = "cash"
+
+
+class SalesReturnLineResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    sale_line_id: str
+    product_id: str
+    quantity_milli: int
+    unit_price_minor: int
+    line_credit_minor: int
+
+
+class SalesReturnResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    sale_id: str
+    return_number: str
+    warehouse_id: str
+    reason: str
+    total_credit_minor: int
+    created_at: datetime
+    lines: list[SalesReturnLineResponse]
