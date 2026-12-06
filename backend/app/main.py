@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_company_membership
-from app.models import Branch, CashAccount, CashTransaction, Company, Contact, Membership, Product, PurchaseLine, PurchaseOrder, PurchaseReceipt, Sale, SaleLine, StockMovement, User, Warehouse
-from app.schemas import BranchCreate, BranchResponse, CashAccountBalanceResponse, CashAccountCreate, CashAccountResponse, CashTransactionCreate, CashTransactionResponse, CompanyResponse, ContactCreate, ContactResponse, CustomerBalanceResponse, LoginRequest, ProductCreate, ProductResponse, PurchaseCreate, PurchaseReceiveCreate, PurchaseResponse, SupplierBalanceResponse, SaleCreate, SaleResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
+from app.models import Branch, CashAccount, CashTransaction, Company, Contact, Membership, Product, PurchaseLine, PurchaseOrder, PurchaseReceipt, RepairOrder, RepairPart, Sale, SaleLine, StockMovement, User, Warehouse
+from app.schemas import BranchCreate, BranchResponse, CashAccountBalanceResponse, CashAccountCreate, CashAccountResponse, CashTransactionCreate, CashTransactionResponse, CompanyResponse, ContactCreate, ContactResponse, CustomerBalanceResponse, LoginRequest, ProductCreate, ProductResponse, PurchaseCreate, PurchaseReceiveCreate, PurchaseResponse, RepairCreate, RepairResponse, RepairTransition, SupplierBalanceResponse, SaleCreate, SaleResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
 from app.security import create_access_token, hash_password, verify_password
 
 app = FastAPI(title="SmartShopManager API", version="0.1.0", docs_url="/docs" if settings.app_env != "production" else None)
@@ -827,3 +827,180 @@ def list_supplier_balances(scope: tuple[User, str, str] = Depends(require_compan
         )
         for supplier in suppliers
     ]
+
+
+@app.post(settings.api_v1_prefix + "/repairs", response_model=RepairResponse, status_code=201)
+def create_repair(payload: RepairCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "technician", "repair"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    if payload.customer_id:
+        customer = db.query(Contact).filter_by(
+            id=payload.customer_id, company_id=company_id, is_active=True
+        ).first()
+        if customer is None or customer.contact_type not in {"customer", "both"}:
+            raise HTTPException(status_code=422, detail="Customer is unavailable in this company")
+    if payload.branch_id and db.query(Branch).filter_by(
+        id=payload.branch_id, company_id=company_id
+    ).first() is None:
+        raise HTTPException(status_code=422, detail="Branch does not belong to this company")
+    warehouse = db.query(Warehouse).filter_by(
+        id=payload.warehouse_id, company_id=company_id, is_active=True
+    ).first()
+    if warehouse is None:
+        raise HTTPException(status_code=422, detail="Warehouse is unavailable in this company")
+    product_ids = {part.product_id for part in payload.parts}
+    products = db.query(Product).filter(
+        Product.company_id == company_id,
+        Product.id.in_(product_ids),
+        Product.is_active.is_(True),
+    ).all() if product_ids else []
+    product_by_id = {product.id: product for product in products}
+    if len(product_by_id) != len(product_ids):
+        raise HTTPException(status_code=422, detail="One or more repair parts are unavailable")
+    part_values = []
+    for part in payload.parts:
+        product = product_by_id[part.product_id]
+        price = product.unit_price_minor if part.unit_price_minor is None else part.unit_price_minor
+        part_values.append({
+            "product_id": product.id,
+            "description": product.name,
+            "quantity_milli": part.quantity_milli,
+            "unit_price_minor": price,
+            "line_total_minor": (part.quantity_milli * price + 500) // 1000,
+        })
+    repair = RepairOrder(
+        company_id=company_id,
+        ticket_number=payload.ticket_number.strip(),
+        customer_id=payload.customer_id,
+        branch_id=payload.branch_id,
+        warehouse_id=payload.warehouse_id,
+        device_type=payload.device_type.strip(),
+        brand=payload.brand,
+        model=payload.model,
+        serial_number=payload.serial_number,
+        imei=payload.imei,
+        issue_description=payload.issue_description.strip(),
+        status="received",
+        estimated_cost_minor=payload.estimated_cost_minor,
+        notes=payload.notes,
+    )
+    db.add(repair)
+    db.flush()
+    for values in part_values:
+        db.add(RepairPart(company_id=company_id, repair_order_id=repair.id, **values))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Ticket number or IMEI already exists in this company") from None
+    db.refresh(repair)
+    repair.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=repair.id).all()
+    return repair
+
+
+@app.get(settings.api_v1_prefix + "/repairs", response_model=list[RepairResponse])
+def list_repairs(
+    status_filter: str | None = None,
+    scope: tuple[User, str, str] = Depends(require_company_membership),
+    db: Session = Depends(get_db),
+):
+    _, company_id, _ = scope
+    query = db.query(RepairOrder).filter(RepairOrder.company_id == company_id)
+    if status_filter:
+        allowed = {"received", "diagnosing", "waiting_parts", "in_progress", "completed", "delivered", "cancelled"}
+        if status_filter not in allowed:
+            raise HTTPException(status_code=422, detail="Invalid repair status")
+        query = query.filter(RepairOrder.status == status_filter)
+    orders = query.order_by(RepairOrder.created_at.desc()).limit(200).all()
+    for order in orders:
+        order.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=order.id).all()
+    return orders
+
+
+@app.post(settings.api_v1_prefix + "/repairs/{repair_id}/transition", response_model=RepairResponse)
+def transition_repair(
+    repair_id: str,
+    payload: RepairTransition,
+    scope: tuple[User, str, str] = Depends(require_company_membership),
+    db: Session = Depends(get_db),
+):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "technician", "repair"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    repair = db.query(RepairOrder).filter_by(
+        id=repair_id, company_id=company_id
+    ).with_for_update().first()
+    if repair is None:
+        raise HTTPException(status_code=404, detail="Repair ticket not found")
+
+    transitions = {
+        "received": {"diagnosing", "cancelled"},
+        "diagnosing": {"waiting_parts", "in_progress", "cancelled"},
+        "waiting_parts": {"in_progress", "cancelled"},
+        "in_progress": {"completed", "cancelled"},
+        "completed": {"delivered"},
+        "delivered": set(),
+        "cancelled": set(),
+    }
+    if payload.status not in transitions[repair.status]:
+        raise HTTPException(status_code=409, detail=f"Invalid repair transition: {repair.status} -> {payload.status}")
+
+    if payload.status == "completed":
+        parts = db.query(RepairPart).filter_by(
+            company_id=company_id, repair_order_id=repair.id
+        ).order_by(RepairPart.product_id, RepairPart.id).all()
+        requested: dict[str, int] = {}
+        for part in parts:
+            requested[part.product_id] = requested.get(part.product_id, 0) + part.quantity_milli
+        product_ids = sorted(requested)
+        locked_products = db.query(Product).filter(
+            Product.company_id == company_id,
+            Product.id.in_(product_ids),
+            Product.is_active.is_(True),
+        ).order_by(Product.id).with_for_update().all() if product_ids else []
+        if len(locked_products) != len(product_ids):
+            raise HTTPException(status_code=409, detail="One or more repair parts are no longer available")
+        from sqlalchemy import func
+        balances = dict(
+            db.query(StockMovement.product_id, func.coalesce(func.sum(StockMovement.quantity_delta_milli), 0))
+            .filter(
+                StockMovement.company_id == company_id,
+                StockMovement.warehouse_id == repair.warehouse_id,
+                StockMovement.product_id.in_(product_ids),
+            )
+            .group_by(StockMovement.product_id).all()
+        ) if product_ids else {}
+        for product_id, required in requested.items():
+            available = int(balances.get(product_id, 0))
+            if available < required:
+                raise HTTPException(status_code=409, detail=f"Insufficient stock for repair part {product_id}")
+        for part in parts:
+            db.add(StockMovement(
+                company_id=company_id,
+                warehouse_id=repair.warehouse_id,
+                product_id=part.product_id,
+                quantity_delta_milli=-part.quantity_milli,
+                movement_type="issue",
+                reference=repair.ticket_number,
+                idempotency_key=f"repair-complete:{repair.id}:{part.id}",
+                notes="Automatic spare-part issue on repair completion",
+            ))
+        from app.models import utc_now
+        repair.completed_at = utc_now()
+    if payload.diagnosis is not None:
+        repair.diagnosis = payload.diagnosis
+    if payload.final_cost_minor is not None:
+        repair.final_cost_minor = payload.final_cost_minor
+    if payload.status == "delivered":
+        from app.models import utc_now
+        repair.delivered_at = utc_now()
+    repair.status = payload.status
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Repair transition conflicted with an inventory operation") from None
+    db.refresh(repair)
+    repair.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=repair.id).all()
+    return repair
