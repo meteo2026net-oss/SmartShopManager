@@ -119,6 +119,28 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     }
   }
 
+  Future<void> _changeActive(
+    Map<String, dynamic> employee,
+    bool isActive,
+  ) async {
+    final membershipId = employee['membership_id']?.toString();
+    if (membershipId == null || membershipId.isEmpty) return;
+    try {
+      await widget.repository.updateActive(
+        widget.companyId,
+        membershipId,
+        isActive: isActive,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحديث حالة الموظف: ' + error.toString())),
+        );
+      }
+    }
+  }
+
   Future<void> _changeRole(Map<String, dynamic> employee, String role) async {
     final membershipId = employee['membership_id']?.toString();
     if (membershipId == null || membershipId.isEmpty) return;
@@ -205,11 +227,31 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                     subtitle: Text(email + ' · ' + _roleLabel(role)),
                     trailing: PopupMenuButton<String>(
                       tooltip: 'تغيير الدور',
-                      onSelected: (value) => _changeRole(employee, value),
-                      itemBuilder: (context) => _roles.map((value) => PopupMenuItem(
-                        value: value,
-                        child: Text(_roleLabel(value)),
-                      )).toList(),
+                      onSelected: (value) {
+                        if (value == 'toggle_active') {
+                          _changeActive(
+                            employee,
+                            employee['is_active'] != true,
+                          );
+                        } else {
+                          _changeRole(employee, value);
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        ..._roles.map((value) => PopupMenuItem(
+                          value: value,
+                          child: Text(_roleLabel(value)),
+                        )),
+                        const PopupMenuDivider(),
+                        PopupMenuItem(
+                          value: 'toggle_active',
+                          child: Text(
+                            employee['is_active'] == true
+                                ? 'إيقاف العضوية'
+                                : 'إعادة تفعيل العضوية',
+                          ),
+                        ),
+                      ],
                       icon: Icon(
                         employee['is_active'] == true
                             ? Icons.verified_user_outlined
