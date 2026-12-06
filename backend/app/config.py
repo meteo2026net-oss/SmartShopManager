@@ -1,3 +1,4 @@
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +11,15 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://localhost:8080"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_production_security(self):
+        if self.app_env == "production":
+            if len(self.jwt_secret_key) < 48 or self.jwt_secret_key.startswith("development-"):
+                raise ValueError("Production requires a strong JWT_SECRET_KEY of at least 48 characters")
+            if any(not origin.startswith("https://") for origin in self.allowed_origins):
+                raise ValueError("Production CORS origins must use HTTPS")
+        return self
 
     @property
     def allowed_origins(self) -> list[str]:
