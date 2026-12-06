@@ -10,12 +10,13 @@ import 'package:smart_shop_manager/core/network/api_client.dart';
 SyncOutboxEntry entry({
   required String entityType,
   required Map<String, dynamic> payload,
+  String operation = 'create',
 }) => SyncOutboxEntry(
   id: 'local-op-1',
   companyId: 'company-1',
   entityType: entityType,
   entityId: 'entity-1',
-  operation: 'create',
+  operation: operation,
   payload: payload,
   idempotencyKey: 'stable-key-1',
   attemptCount: 0,
@@ -344,11 +345,72 @@ void main() {
     api.close();
   });
 
+  test('stock transfer create sender preserves cross-branch payload and key', () async {
+    final mock = MockClient((request) async {
+      expect(request.url.path, '/api/v1/companies/company-1/stock/transfers/lifecycle');
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'id': 'transfer-1',
+        'source_branch_id': 'branch-a',
+        'destination_branch_id': 'branch-b',
+        'source_warehouse_id': 'warehouse-a',
+        'destination_warehouse_id': 'warehouse-b',
+        'notes': 'Replenishment',
+        'lines': [{'product_id': 'product-1', 'quantity': 5}],
+      });
+      return http.Response(jsonEncode({'id': 'transfer-1', 'status': 'pending_approval'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final result = await CashOutboxSender(api)(entry(entityType: 'stock_transfer', payload: {
+      'id': 'transfer-1',
+      'sourceBranchId': 'branch-a',
+      'destinationBranchId': 'branch-b',
+      'sourceWarehouseId': 'warehouse-a',
+      'destinationWarehouseId': 'warehouse-b',
+      'notes': 'Replenishment',
+      'lines': [{'productId': 'product-1', 'quantity': 5}],
+    }));
+    expect(result['status'], 'pending_approval');
+    api.close();
+  });
+
+  test('stock transfer status and partial receipt events map to lifecycle endpoints', () async {
+    var calls = 0;
+    final mock = MockClient((request) async {
+      calls++;
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      if (calls == 1) {
+        expect(request.url.path, '/api/v1/companies/company-1/stock/transfers/lifecycle/transfer-1/status');
+        expect(jsonDecode(request.body), {'status': 'approved', 'note': 'Approved'});
+        return http.Response(jsonEncode({'status': 'approved'}), 200);
+      }
+      expect(request.url.path, '/api/v1/companies/company-1/stock/transfers/lifecycle/transfer-1/receive');
+      expect(jsonDecode(request.body), {
+        'note': 'Partial delivery',
+        'lines': [{'product_id': 'product-1', 'quantity': 2}],
+      });
+      return http.Response(jsonEncode({'status': 'partially_received'}), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final sender = CashOutboxSender(api);
+    await sender(entry(entityType: 'stock_transfer', operation: 'status', payload: {
+      'transferId': 'transfer-1', 'status': 'approved', 'note': 'Approved',
+    }));
+    final received = await sender(entry(entityType: 'stock_transfer', operation: 'receive', payload: {
+      'transferId': 'transfer-1',
+      'note': 'Partial delivery',
+      'lines': [{'productId': 'product-1', 'quantity': 2}],
+    }));
+    expect(received['status'], 'partially_received');
+    expect(calls, 2);
+    api.close();
+  });
+
   test('unsupported local entities fail explicitly instead of false sync', () async {
     final api = ApiClient(baseUrl: 'https://api.example.test');
     final sender = CashOutboxSender(api);
     expect(
-      () => sender(entry(entityType: 'stock_transfer', payload: {'transferId': 't1'})),
+      () => sender(entry(entityType: 'stock_transfer', operation: 'delete', payload: {'transferId': 't1'})),
       throwsUnsupportedError,
     );
     api.close();
