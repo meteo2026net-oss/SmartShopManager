@@ -1,8 +1,11 @@
 import 'package:smart_shop_manager/core/network/api_client.dart';
+import 'package:uuid/uuid.dart';
 
 /// Central cash accounts and transaction history. All amounts are minor units.
 class FinanceRepository {
   FinanceRepository(this._api);
+
+  static const _uuid = Uuid();
 
   final ApiClient _api;
 
@@ -18,8 +21,10 @@ class FinanceRepository {
     required String accountType,
     required String currencyCode,
     int openingBalanceMinor = 0,
+    String? idempotencyKey,
   }) {
-    return _api.post('/api/v1/companies/$companyId/cash/accounts', body: {
+    return _api.post('/api/v1/companies/$companyId/cash/accounts',
+      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
       'branch_id': branchId,
       'name': name,
       'account_type': accountType,
