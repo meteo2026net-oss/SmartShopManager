@@ -61,6 +61,37 @@ void main() {
     api.close();
   },);
 
+  test('product sender preserves local ID and forwards idempotency key', () async {
+    final mock = MockClient((request) async {
+      expect(request.url.path, '/api/v1/companies/company-1/products');
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'id': 'local-product-1',
+        'sku': 'SKU-1',
+        'name': 'Sample item',
+        'barcode': '123456',
+        'unit_price_minor': 1200,
+        'cost_price_minor': 700,
+      });
+      return http.Response(jsonEncode({'id': 'local-product-1'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final sender = CashOutboxSender(api);
+    final result = await sender(entry(
+      entityType: 'product',
+      payload: {
+        'id': 'local-product-1',
+        'sku': 'SKU-1',
+        'name': 'Sample item',
+        'barcode': '123456',
+        'unitPriceMinor': 1200,
+        'costPriceMinor': 700,
+      },
+    ));
+    expect(result['id'], 'local-product-1');
+    api.close();
+  });
+
   test('cash transaction sender maps transaction and forwards stable key', () async {
     final mock = MockClient((request) async {
       expect(request.url.path, '/api/v1/companies/company-1/cash/transactions');
