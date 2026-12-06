@@ -128,18 +128,27 @@ class StockTransferRepository {
         createdBy: createdBy,
         now: now,
       );
-      await _enqueue(txn, companyId, id, 'create', now, payload: {
-        'id': id,
-        'sourceBranchId': sourceBranchId,
-        'destinationBranchId': destinationBranchId,
-        'sourceWarehouseId': sourceWarehouseId,
-        'destinationWarehouseId': destinationWarehouseId,
-        'notes': notes?.trim(),
-        'lines': quantities.entries.map((entry) => {
-          'productId': entry.key,
-          'quantity': entry.value,
-        }).toList(growable: false),
-      });
+      await _enqueue(
+        txn,
+        companyId,
+        id,
+        'create',
+        now,
+        payload: {
+          'id': id,
+          'sourceBranchId': sourceBranchId,
+          'destinationBranchId': destinationBranchId,
+          'sourceWarehouseId': sourceWarehouseId,
+          'destinationWarehouseId': destinationWarehouseId,
+          'notes': notes?.trim(),
+          'lines': quantities.entries
+              .map((entry) => {
+                    'productId': entry.key,
+                    'quantity': entry.value,
+                  })
+              .toList(growable: false),
+        },
+      );
     });
     return id;
   }
@@ -219,11 +228,18 @@ class StockTransferRepository {
         createdBy: changedBy,
         now: now,
       );
-      await _enqueue(txn, companyId, transferId, 'status', now, payload: {
-        'transferId': transferId,
-        'status': _apiStatus(nextStatus),
-        'note': note,
-      });
+      await _enqueue(
+        txn,
+        companyId,
+        transferId,
+        'status',
+        now,
+        payload: {
+          'transferId': transferId,
+          'status': _apiStatus(nextStatus),
+          'note': note,
+        },
+      );
     });
   }
 
@@ -324,14 +340,23 @@ class StockTransferRepository {
           now: now,
         );
       }
-      await _enqueue(txn, companyId, transferId, 'receive', now, payload: {
-        'transferId': transferId,
-        'note': note,
-        'lines': receivedNowByProduct.entries.map((entry) => {
-          'productId': entry.key,
-          'quantity': entry.value,
-        }).toList(growable: false),
-      });
+      await _enqueue(
+        txn,
+        companyId,
+        transferId,
+        'receive',
+        now,
+        payload: {
+          'transferId': transferId,
+          'note': note,
+          'lines': receivedNowByProduct.entries
+              .map((entry) => {
+                    'productId': entry.key,
+                    'quantity': entry.value,
+                  })
+              .toList(growable: false),
+        },
+      );
     });
     return resultingStatus;
   }
