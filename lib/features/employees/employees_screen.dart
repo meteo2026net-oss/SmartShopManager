@@ -176,7 +176,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                   return ListTile(
                     leading: CircleAvatar(
                       child: Text(
-                        (name?.isNotEmpty == true ? name![0] : email[0])
+                        (name?.isNotEmpty == true ? name![0] : (email.isNotEmpty ? email[0] : '?'))
                             .toUpperCase(),
                       ),
                     ),
