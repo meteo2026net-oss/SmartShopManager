@@ -38,7 +38,7 @@ def create_access_token(user_id: UUID, token_version: int = 0) -> tuple[str, int
     return token, expires_in
 
 
-def decode_access_token(token: str) -> tuple[UUID, int]:
+def decode_access_token_with_version(token: str) -> tuple[UUID, int]:
     settings = get_settings()
     payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
     subject = payload.get("sub")
@@ -48,3 +48,9 @@ def decode_access_token(token: str) -> tuple[UUID, int]:
     if not isinstance(version, int) or version < 0:
         raise ValueError("Token version is invalid")
     return UUID(subject), version
+
+
+def decode_access_token(token: str) -> UUID:
+    """Backward-compatible subject-only decoder for existing callers."""
+    user_id, _ = decode_access_token_with_version(token)
+    return user_id
