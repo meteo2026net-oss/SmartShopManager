@@ -33,6 +33,11 @@ class JournalLineInput(BaseModel):
         return self
 
 
+class JournalReverseInput(BaseModel):
+    reversal_entry_number: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class JournalEntryCreate(BaseModel):
     entry_number: str = Field(min_length=1, max_length=80)
     description: str = Field(min_length=2, max_length=500)
@@ -158,4 +163,61 @@ def trial_balance(company_id: uuid.UUID, user: User = Depends(get_current_user),
         "total_debit_minor": sum(row["debit_minor"] for row in accounts),
         "total_credit_minor": sum(row["credit_minor"] for row in accounts),
         "is_balanced": sum(row["debit_minor"] for row in accounts) == sum(row["credit_minor"] for row in accounts),
+    }
+
+
+@router.post("/companies/{company_id}/accounting/journal/{entry_id}/reverse", status_code=status.HTTP_201_CREATED)
+def reverse_journal_entry(company_id: uuid.UUID, entry_id: uuid.UUID, payload: JournalReverseInput,
+                          user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db, {"owner", "admin", "accountant"})
+    original = db.scalar(select(JournalEntry).where(
+        JournalEntry.id == entry_id, JournalEntry.company_id == company_id,
+        JournalEntry.status == "posted",
+    ).with_for_update())
+    if original is None:
+        raise HTTPException(status_code=404, detail="Posted journal entry not found")
+    existing = db.scalar(select(JournalEntry.id).where(JournalEntry.reversal_of_id == original.id))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Journal entry has already been reversed")
+    original_lines = db.scalars(
+        select(JournalEntryLine).where(
+            JournalEntryLine.entry_id == original.id,
+            JournalEntryLine.company_id == company_id,
+        ).order_by(JournalEntryLine.id)
+    ).all()
+    reversal = JournalEntry(
+        company_id=company_id,
+        entry_number=payload.reversal_entry_number.strip(),
+        description=f"Reversal of {original.entry_number}: {payload.reason.strip()}",
+        reference=original.entry_number,
+        reversal_of_id=original.id,
+        status="posted",
+        total_debit_minor=original.total_credit_minor,
+        total_credit_minor=original.total_debit_minor,
+        posted_by=user.id,
+    )
+    db.add(reversal)
+    try:
+        db.flush()
+        for line in original_lines:
+            db.add(JournalEntryLine(
+                entry_id=reversal.id,
+                company_id=company_id,
+                account_id=line.account_id,
+                description=f"Reversal: {line.description}" if line.description else "Reversal",
+                debit_minor=line.credit_minor,
+                credit_minor=line.debit_minor,
+            ))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Reversal already exists or reversal entry number is already used") from None
+    db.refresh(reversal)
+    return {
+        "id": str(reversal.id),
+        "entry_number": reversal.entry_number,
+        "reversal_of_id": str(original.id),
+        "status": reversal.status,
+        "total_debit_minor": reversal.total_debit_minor,
+        "total_credit_minor": reversal.total_credit_minor,
     }
