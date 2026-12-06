@@ -11,6 +11,7 @@ This is the first central API foundation for the Flutter client.
 - `GET/POST /api/v1/companies/{company_id}/branches` — branch listing and owner/admin branch creation.
 - `GET/POST /api/v1/companies/{company_id}/members` — list members and add an existing account with a company role.
 - `PATCH /api/v1/companies/{company_id}/members/{membership_id}/role` — guarded role changes; only the owner may appoint an administrator.
+- `PATCH /api/v1/companies/{company_id}/members/{membership_id}/role` — guarded role changes; only the owner may appoint an administrator.
 - `GET/POST /api/v1/companies/{company_id}/products` — company-scoped product catalog.
 - `GET /api/v1/companies/{company_id}/stock` and `POST .../stock/receipts` — stock balances and receipts.
 - `GET/POST /api/v1/companies/{company_id}/repairs` — repair intake and queue.
