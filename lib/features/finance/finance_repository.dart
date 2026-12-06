@@ -1,18 +1,27 @@
+import 'dart:convert';
+
+import 'package:smart_shop_manager/core/database/app_database.dart';
+import 'package:sqflite/sqflite.dart';
 import 'package:smart_shop_manager/core/network/api_client.dart';
 import 'package:uuid/uuid.dart';
 
 /// Central cash accounts and transaction history. All amounts are minor units.
 class FinanceRepository {
-  FinanceRepository(this._api);
+  FinanceRepository(
+    this._api, {
+    Future<void> Function(String companyId, String key, Object payload)? cacheWriter,
+    Future<Object?> Function(String key)? cacheReader,
+  })  : _cacheWriter = cacheWriter,
+        _cacheReader = cacheReader;
 
   static const _uuid = Uuid();
 
   final ApiClient _api;
+  final Future<void> Function(String companyId, String key, Object payload)? _cacheWriter;
+  final Future<Object?> Function(String key)? _cacheReader;
 
-  Future<List<Map<String, dynamic>>> accounts(String companyId) async {
-    final response = await _api.get('/api/v1/companies/$companyId/cash/accounts');
-    return _items(response);
-  }
+  Future<List<Map<String, dynamic>>> accounts(String companyId) =>
+      _cachedList(companyId, '/api/v1/companies/$companyId/cash/accounts');
 
   Future<Map<String, dynamic>> createAccount(
     String companyId, {
@@ -33,9 +42,46 @@ class FinanceRepository {
     },);
   }
 
-  Future<List<Map<String, dynamic>>> transactions(String companyId) async {
-    final response = await _api.get('/api/v1/companies/$companyId/cash/transactions');
-    return _items(response);
+  Future<List<Map<String, dynamic>>> transactions(String companyId) =>
+      _cachedList(companyId, '/api/v1/companies/$companyId/cash/transactions');
+
+  Future<List<Map<String, dynamic>>> _cachedList(String companyId, String path) async {
+    final key = '$companyId|$path';
+    try {
+      final result = _items(await _api.get(path));
+      await _storeCache(companyId, key, result);
+      return result;
+    } catch (_) {
+      final cached = await _readCache(key);
+      if (cached is! List) rethrow;
+      return cached.whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item)).toList(growable: false);
+    }
+  }
+
+  Future<void> _storeCache(String companyId, String key, Object payload) async {
+    final writer = _cacheWriter;
+    if (writer != null) {
+      await writer(companyId, key, payload);
+      return;
+    }
+    final db = await AppDatabase.instance.database;
+    await db.insert('api_response_cache', {
+      'cache_key': key,
+      'company_id': companyId,
+      'payload_json': jsonEncode(payload),
+      'fetched_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<Object?> _readCache(String key) async {
+    final reader = _cacheReader;
+    if (reader != null) return reader(key);
+    final db = await AppDatabase.instance.database;
+    final rows = await db.query('api_response_cache',
+      columns: ['payload_json'], where: 'cache_key = ?', whereArgs: [key], limit: 1);
+    if (rows.isEmpty) return null;
+    return jsonDecode(rows.first['payload_json']! as String) as Object;
   }
 
   Future<Map<String, dynamic>> recordTransaction(
