@@ -21,6 +21,8 @@ This is the first central API foundation for the Flutter client.
 - `GET/POST /api/v1/companies/{company_id}/purchases` — purchase order listing and creation.
 - `POST /api/v1/companies/{company_id}/purchases/{order_id}/receipts` — partial/full receiving with inventory movements.
 - `GET/POST /api/v1/companies/{company_id}/expenses` — company-scoped operating expenses.
+- `GET/POST /api/v1/companies/{company_id}/cash/accounts` — branch cash/bank accounts and computed balances.
+- `GET/POST /api/v1/companies/{company_id}/cash/transactions` — cash receipts/payments with currency and overdraft checks.
 
 ## Local development
 
