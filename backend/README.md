@@ -26,13 +26,13 @@ The development default uses SQLite for quick API smoke tests. Production Compos
 
 ## PostgreSQL deployment
 
-Copy `.env.example` to `.env`, generate a unique random database password and a separate JWT secret (at least 48 characters), then run:
+Copy `.env.example` to `.env`, generate a unique URL-safe database password and a separate random JWT secret (at least 48 characters), then run from this directory:
 
 ```bash
 docker compose up --build -d
 ```
 
-The container applies versioned SQL migrations before starting the API. PostgreSQL is on a private internal network; only the API port is published, bound to loopback for a reverse proxy.
+The container applies versioned SQL migrations before starting the API. PostgreSQL is not published to the host; only the API port is published, bound to loopback for a reverse proxy. The API retains outbound connectivity for future provider integrations.
 
 ## Security boundaries
 
