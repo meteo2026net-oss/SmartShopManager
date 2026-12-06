@@ -34,6 +34,33 @@ def workspace():
     return headers, company_id, branch, warehouse_id, product.json()["id"]
 
 
+def test_product_creation_preserves_client_id_and_is_idempotent():
+    headers, company_id, _, _, _ = workspace()
+    local_product_id = str(uuid4())
+    key_headers = {**headers, "Idempotency-Key": "offline-product-create-001"}
+    url = f"/api/v1/companies/{company_id}/products"
+    payload = {
+        "id": local_product_id,
+        "sku": f"OFFLINE-{uuid4().hex[:8]}",
+        "name": "Offline-created product",
+        "barcode": "OFFLINE-123",
+        "unit_price_minor": 1500,
+        "cost_price_minor": 900,
+    }
+    first = client.post(url, headers=key_headers, json=payload)
+    replay = client.post(url, headers=key_headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert first.json()["id"] == local_product_id
+    assert replay.json() == first.json()
+    changed = {**payload, "name": "Changed payload"}
+    conflict = client.post(url, headers=key_headers, json=changed)
+    assert conflict.status_code == 409
+    listed = client.get(url, headers=headers)
+    assert listed.status_code == 200
+    assert sum(item["id"] == local_product_id for item in listed.json()) == 1
+
+
 def test_sale_decrements_stock_and_records_partial_payment():
     headers, company_id, branch, warehouse_id, product_id = workspace()
     receipt = client.post(f"/api/v1/companies/{company_id}/stock/receipts", headers=headers, json={
