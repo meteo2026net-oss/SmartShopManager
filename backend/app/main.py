@@ -994,21 +994,46 @@ def create_repair(payload: RepairCreate, scope: tuple[User, str, str] = Depends(
             "unit_price_minor": price,
             "line_total_minor": (part.quantity_milli * price + 500) // 1000,
         })
+    if payload.id:
+        existing = db.query(RepairOrder).filter_by(id=payload.id, company_id=company_id).first()
+        if existing:
+            existing_parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=existing.id).all()
+            expected_parts = sorted((v["product_id"], v["quantity_milli"], v["unit_price_minor"]) for v in part_values)
+            actual_parts = sorted((v.product_id, v.quantity_milli, v.unit_price_minor) for v in existing_parts)
+            same = (
+                existing.ticket_number == payload.ticket_number.strip()
+                and existing.customer_id == payload.customer_id
+                and existing.branch_id == payload.branch_id
+                and existing.warehouse_id == payload.warehouse_id
+                and existing.device_type == payload.device_type.strip()
+                and existing.issue_description == payload.issue_description.strip()
+                and existing_parts == existing_parts
+                and expected_parts == actual_parts
+            )
+            if same:
+                existing.parts = existing_parts
+                return existing
+            raise HTTPException(status_code=409, detail="Client repair ID already exists with different data")
+    repair_values = {
+        "company_id": company_id,
+        "ticket_number": payload.ticket_number.strip(),
+        "customer_id": payload.customer_id,
+        "branch_id": payload.branch_id,
+        "warehouse_id": payload.warehouse_id,
+        "device_type": payload.device_type.strip(),
+        "brand": payload.brand,
+        "model": payload.model,
+        "serial_number": payload.serial_number,
+        "imei": payload.imei,
+        "issue_description": payload.issue_description.strip(),
+        "status": "received",
+        "estimated_cost_minor": payload.estimated_cost_minor,
+        "notes": payload.notes,
+    }
+    if payload.id:
+        repair_values["id"] = payload.id
     repair = RepairOrder(
-        company_id=company_id,
-        ticket_number=payload.ticket_number.strip(),
-        customer_id=payload.customer_id,
-        branch_id=payload.branch_id,
-        warehouse_id=payload.warehouse_id,
-        device_type=payload.device_type.strip(),
-        brand=payload.brand,
-        model=payload.model,
-        serial_number=payload.serial_number,
-        imei=payload.imei,
-        issue_description=payload.issue_description.strip(),
-        status="received",
-        estimated_cost_minor=payload.estimated_cost_minor,
-        notes=payload.notes,
+        **repair_values
     )
     db.add(repair)
     db.flush()
@@ -1018,10 +1043,12 @@ def create_repair(payload: RepairCreate, scope: tuple[User, str, str] = Depends(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Ticket number or IMEI already exists in this company") from None
+        raise HTTPException(status_code=409, detail="Ticket number, IMEI, or client ID already exists in this company") from None
     db.refresh(repair)
     repair.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=repair.id).all()
     return repair
+
+
 
 
 @app.get(settings.api_v1_prefix + "/repairs", response_model=list[RepairResponse])
@@ -1068,6 +1095,13 @@ def transition_repair(
         "delivered": set(),
         "cancelled": set(),
     }
+    if payload.status == repair.status:
+        if payload.diagnosis is not None:
+            repair.diagnosis = payload.diagnosis
+        if payload.final_cost_minor is not None:
+            repair.final_cost_minor = payload.final_cost_minor
+        repair.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=repair.id).all()
+        return repair
     if payload.status not in transitions[repair.status]:
         raise HTTPException(status_code=409, detail=f"Invalid repair transition: {repair.status} -> {payload.status}")
 
