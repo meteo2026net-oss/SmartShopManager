@@ -50,8 +50,13 @@ class RemoteReportsRepository {
     final reader = _cacheReader;
     if (reader != null) return reader(key);
     final db = await AppDatabase.instance.database;
-    final rows = await db.query('api_response_cache',
-      columns: ['payload_json'], where: 'cache_key = ?', whereArgs: [key], limit: 1);
+    final rows = await db.query(
+      'api_response_cache',
+      columns: ['payload_json'],
+      where: 'cache_key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
     if (rows.isEmpty) return null;
     return jsonDecode(rows.first['payload_json']! as String) as Object;
   }
