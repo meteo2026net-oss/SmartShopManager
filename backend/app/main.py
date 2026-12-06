@@ -610,10 +610,10 @@ def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, s
         ).with_for_update().first()
         if sale is None or sale.status != "posted":
             raise HTTPException(status_code=422, detail="Only posted invoices can receive payments")
-        if sale.customer_id is None:
-            raise HTTPException(status_code=422, detail="Assign a customer to the invoice before recording a receipt")
-        if contact_id and contact_id != sale.customer_id:
+        if sale.customer_id and contact_id and contact_id != sale.customer_id:
             raise HTTPException(status_code=422, detail="Receipt customer does not match the invoice customer")
+        if sale.customer_id is None and contact_id is not None:
+            raise HTTPException(status_code=422, detail="An anonymous invoice cannot be linked to a customer receipt")
         contact_id = sale.customer_id
         from sqlalchemy import func
         received = db.query(func.coalesce(func.sum(CashTransaction.amount_minor), 0)).filter_by(
