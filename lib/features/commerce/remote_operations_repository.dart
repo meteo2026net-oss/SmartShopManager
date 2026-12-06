@@ -79,6 +79,41 @@ class RemoteOperationsRepository {
         'reason': reason,
       });
 
+  /// Persists inventory adjustments locally and retries them with the same
+  /// server idempotency key when connectivity returns.
+  Future<String> queueStockAdjustment(
+    String companyId, {
+    required String branchId,
+    required String warehouseId,
+    required String productId,
+    required int quantityDelta,
+    required String reason,
+  }) async {
+    if (companyId.trim().isEmpty || branchId.trim().isEmpty ||
+        warehouseId.trim().isEmpty || productId.trim().isEmpty ||
+        quantityDelta == 0 || reason.trim().length < 3) {
+      throw ArgumentError('A valid product, warehouse, non-zero quantity, and reason are required');
+    }
+    final operationId = _uuid.v4();
+    await _outbox.enqueue(
+      companyId: companyId,
+      entityType: 'stock_adjustment',
+      entityId: operationId,
+      operation: 'create',
+      idempotencyKey: operationId,
+      payload: {
+        'branchId': branchId,
+        'warehouseId': warehouseId,
+        'productId': productId,
+        'quantityDelta': quantityDelta,
+        'reason': reason.trim(),
+      },
+    );
+    final sync = _syncNow;
+    if (sync != null) unawaited(sync().catchError((Object _) {}));
+    return operationId;
+  }
+
   Future<Map<String, dynamic>> transferStock(
     String companyId, {
     required String branchId,
