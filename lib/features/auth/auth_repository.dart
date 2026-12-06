@@ -45,6 +45,21 @@ class AuthRepository {
 
   Future<void> logout() => _sessionStore.clear();
 
+  /// Changes the password and replaces this device's token after server rotation.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final result = await _api.post(
+      '/api/v1/auth/password/change',
+      body: {
+        'current_password': currentPassword,
+        'new_password': newPassword,
+      },
+    );
+    await _saveToken(result);
+  }
+
   /// Revokes every server-issued token for this account, then clears this device.
   /// A network failure leaves the local session intact so the user is not
   /// falsely told that server-side revocation succeeded.
