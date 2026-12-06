@@ -1,0 +1,213 @@
+import 'package:flutter/material.dart';
+
+import 'package:smart_shop_manager/features/auth/auth_repository.dart';
+
+class AuthScreen extends StatefulWidget {
+  const AuthScreen({
+    required this.auth,
+    required this.onAuthenticated,
+    super.key,
+  });
+
+  final AuthRepository auth;
+  final VoidCallback onAuthenticated;
+
+  @override
+  State<AuthScreen> createState() => _AuthScreenState();
+}
+
+class _AuthScreenState extends State<AuthScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _company = TextEditingController();
+  bool _registerMode = false;
+  bool _busy = false;
+  bool _obscurePassword = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _password.dispose();
+    _company.dispose();
+    super.dispose();
+  }
+
+  String? _required(String? value) =>
+      value == null || value.trim().isEmpty ? 'هذا الحقل مطلوب' : null;
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (_registerMode) {
+        await widget.auth.register(
+          displayName: _name.text,
+          email: _email.text,
+          password: _password.text,
+          companyName: _company.text,
+        );
+      } else {
+        await widget.auth.login(
+          email: _email.text,
+          password: _password.text,
+        );
+      }
+      if (mounted) widget.onAuthenticated();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error is ApiException ? error.message : 'تعذر الاتصال بالخادم أو إكمال العملية';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(title: const Text('SmartShopManager')),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: ListView(
+                padding: const EdgeInsets.all(24),
+                shrinkWrap: true,
+                children: [
+                  const Icon(
+                    Icons.storefront_rounded,
+                    size: 56,
+                    color: Color(0xFF176B5B),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    _registerMode ? 'إنشاء حساب المتجر' : 'تسجيل الدخول',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _registerMode
+                        ? 'أنشئ حساب المالك ومساحة العمل الأولى'
+                        : 'سجّل الدخول للوصول إلى مساحة عملك',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 24),
+                  Form(
+                    key: _formKey,
+                    child: Column(
+                      children: [
+                        if (_registerMode) ...[
+                          TextFormField(
+                            controller: _name,
+                            validator: _required,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'اسم صاحب الحساب',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _company,
+                            validator: _required,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'اسم المتجر أو الشركة',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        TextFormField(
+                          controller: _email,
+                          validator: (value) {
+                            final required = _required(value);
+                            if (required != null) return required;
+                            if (!value!.contains('@')) return 'أدخل بريداً إلكترونياً صحيحاً';
+                            return null;
+                          },
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'البريد الإلكتروني',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _password,
+                          validator: (value) {
+                            final required = _required(value);
+                            if (required != null) return required;
+                            if (value!.length < 8) return 'كلمة المرور يجب ألا تقل عن 8 أحرف';
+                            return null;
+                          },
+                          obscureText: _obscurePassword,
+                          onFieldSubmitted: (_) => _submit(),
+                          decoration: InputDecoration(
+                            labelText: 'كلمة المرور',
+                            border: const OutlineInputBorder(),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(
+                                () => _obscurePassword = !_obscurePassword,
+                              ),
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility
+                                    : Icons.visibility_off,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _error!,
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: _busy ? null : _submit,
+                    child: _busy
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(_registerMode ? 'إنشاء الحساب' : 'دخول'),
+                  ),
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                              _registerMode = !_registerMode;
+                              _error = null;
+                            }),
+                    child: Text(
+                      _registerMode
+                          ? 'لديك حساب بالفعل؟ تسجيل الدخول'
+                          : 'ليس لديك حساب؟ إنشاء حساب جديد',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+}
