@@ -177,10 +177,12 @@ class _ApiPurchasesScreenState extends State<ApiPurchasesScreen> {
         future: _data,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('تعذر تحميل أوامر الشراء'),
-            TextButton(onPressed: _refresh, child: const Text('إعادة المحاولة')),
-          ]));
+          if (snapshot.hasError) {
+            return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('تعذر تحميل أوامر الشراء'),
+              TextButton(onPressed: _refresh, child: const Text('إعادة المحاولة')),
+            ]));
+          }
           final data = snapshot.data!;
           final suppliers = {for (final s in data.suppliers) s['id'].toString(): s['name'].toString()};
           final warehouses = {for (final w in data.warehouses) w['id'].toString(): w['name'].toString()};
