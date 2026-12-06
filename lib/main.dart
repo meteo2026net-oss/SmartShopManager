@@ -7,6 +7,14 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/database/app_database.dart';
 import 'core/database/store_repository.dart';
 import 'features/contacts/contacts_screen.dart';
+import 'features/inventory/products_screen.dart';
+import 'features/purchases/purchases_screen.dart';
+import 'features/sales/sales_screen.dart';
+import 'features/repairs/repairs_screen.dart';
+import 'features/branches/branches_screen.dart';
+import 'features/reports/reports_screen.dart';
+import 'features/finance/cash_screen.dart';
+
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -170,12 +178,13 @@ class _DashboardScreen extends StatelessWidget {
   const _DashboardScreen({required this.company});
   final Map<String, Object?> company;
   static const _modules = <(String, String, IconData)>[
-    ('المبيعات', 'الفواتير ونقطة البيع', Icons.point_of_sale_rounded),
-    ('المنتجات والمخزون', 'الأصناف والأرصدة والجرد', Icons.inventory_2_outlined),
+    ('المبيعات', 'نقطة البيع والفواتير', Icons.point_of_sale_rounded),
+    ('المنتجات والمخزون', 'الأصناف والأرصدة والاستلام', Icons.inventory_2_outlined),
     ('العملاء', 'دليل العملاء', Icons.people_alt_outlined),
-    ('الموردون والمشتريات', 'التوريد واستلام البضائع', Icons.local_shipping_outlined),
-    ('الصيانة', 'طلبات الإصلاح والفنيون', Icons.build_circle_outlined),
-    ('الفروع', 'الفروع والمستودعات والتحويلات', Icons.store_mall_directory_outlined),
+    ('الموردون', 'دليل الموردين', Icons.local_shipping_outlined),
+    ('المشتريات', 'أوامر الشراء واستلام البضائع', Icons.shopping_cart_outlined),
+    ('الصيانة', 'طلبات الإصلاح ومراحل العمل', Icons.build_circle_outlined),
+    ('الفروع والمستودعات', 'إدارة مواقع التخزين', Icons.store_mall_directory_outlined),
     ('الحسابات', 'الصناديق والمدفوعات والمصروفات', Icons.account_balance_wallet_outlined),
     ('التقارير', 'مؤشرات النشاط والتقارير', Icons.bar_chart_rounded),
   ];
@@ -211,8 +220,29 @@ class _DashboardScreen extends StatelessWidget {
             final item = _modules[index];
             return Card(clipBehavior: Clip.antiAlias, child: InkWell(
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) {
+                if (index == 0) {
+                  return SalesScreen(companyId: company['id']! as String, currencyCode: company['base_currency']?.toString() ?? 'USD');
+                }
+                if (index == 1) {
+                  return ProductsScreen(companyId: company['id']! as String);
+                }
                 if (index == 2 || index == 3) {
                   return ContactsScreen(companyId: company['id']! as String, isSupplier: index == 3);
+                }
+                if (index == 4) {
+                  return PurchasesScreen(companyId: company['id']! as String, currencyCode: company['base_currency']?.toString() ?? 'USD');
+                }
+                if (index == 5) {
+                  return RepairsScreen(companyId: company['id']! as String);
+                }
+                if (index == 6) {
+                  return BranchesScreen(companyId: company['id']! as String);
+                }
+                if (index == 7) {
+                  return CashScreen(companyId: company['id']! as String, currencyCode: company['base_currency']?.toString() ?? 'USD');
+                }
+                if (index == 8) {
+                  return ReportsScreen(companyId: company['id']! as String, currencyCode: company['base_currency']?.toString() ?? 'USD');
                 }
                 return _ModulePlaceholder(title: item.$1, description: item.$2);
               })),

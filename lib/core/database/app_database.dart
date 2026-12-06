@@ -5,7 +5,7 @@ class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
-  static const int schemaVersion = 4;
+  static const int schemaVersion = 5;
   Database? _database;
 
   Future<Database> get database async {
@@ -26,6 +26,7 @@ class AppDatabase {
         if (oldVersion < 2) await _createStockTransferSchema(db);
         if (oldVersion < 3) await _createContactSchema(db);
         if (oldVersion < 4) await _createPurchaseSchema(db);
+        if (oldVersion < 5) await _createFinanceSchema(db);
       },
     );
     _database = db;
@@ -116,6 +117,44 @@ class AppDatabase {
       await db.execute(statement);
     }
   }
+  static const List<String> _financeStatements = [
+    '''CREATE TABLE cash_accounts (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      branch_id TEXT NOT NULL REFERENCES branches(id),
+      name TEXT NOT NULL,
+      account_type TEXT NOT NULL CHECK(account_type IN ('cash', 'bank')),
+      currency_code TEXT NOT NULL,
+      opening_balance_minor INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      UNIQUE(company_id, name, branch_id)
+    )''',
+    '''CREATE TABLE cash_transactions (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id),
+      branch_id TEXT NOT NULL REFERENCES branches(id),
+      account_id TEXT NOT NULL REFERENCES cash_accounts(id),
+      direction TEXT NOT NULL CHECK(direction IN ('in', 'out')),
+      category TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+      currency_code TEXT NOT NULL,
+      reference TEXT,
+      notes TEXT,
+      occurred_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )''',
+    'CREATE INDEX idx_cash_accounts_company_branch ON cash_accounts(company_id, branch_id, is_active)',
+    'CREATE INDEX idx_cash_transactions_company_date ON cash_transactions(company_id, occurred_at)',
+    'CREATE INDEX idx_cash_transactions_account_date ON cash_transactions(account_id, occurred_at)',
+  ];
+
+  Future<void> _createFinanceSchema(DatabaseExecutor db) async {
+    for (final statement in _financeStatements) {
+      await db.execute(statement);
+    }
+  }
+
   static const List<String> _purchaseStatements = [
     '''CREATE TABLE purchase_orders (
       id TEXT PRIMARY KEY,
@@ -291,6 +330,7 @@ class AppDatabase {
       ..._stockTransferStatements,
       ..._contactStatements,
       ..._purchaseStatements,
+      ..._financeStatements,
       'CREATE INDEX idx_products_company ON products(company_id, is_active)',
       'CREATE INDEX idx_stock_product_warehouse ON stock_movements(product_id, warehouse_id)',
       'CREATE INDEX idx_sales_branch_date ON sales(branch_id, created_at)',
