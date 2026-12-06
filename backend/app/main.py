@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_company_membership
-from app.models import Branch, Company, Membership, Product, User
-from app.schemas import BranchCreate, BranchResponse, CompanyResponse, LoginRequest, ProductCreate, ProductResponse, TokenResponse, UserResponse, WorkspaceCreate
+from app.models import Branch, Company, Contact, Membership, Product, User
+from app.schemas import BranchCreate, BranchResponse, CompanyResponse, ContactCreate, ContactResponse, LoginRequest, ProductCreate, ProductResponse, TokenResponse, UserResponse, WorkspaceCreate
 from app.security import create_access_token, hash_password, verify_password
 
 app = FastAPI(title="SmartShopManager API", version="0.1.0", docs_url="/docs" if settings.app_env != "production" else None)
@@ -110,3 +110,45 @@ def create_product(payload: ProductCreate, scope: tuple[User, str, str] = Depend
 def list_products(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
     _, company_id, _ = scope
     return db.query(Product).filter_by(company_id=company_id, is_active=True).order_by(Product.name).all()
+
+
+@app.post(settings.api_v1_prefix + "/contacts", response_model=ContactResponse, status_code=201)
+def create_contact(payload: ContactCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "sales", "inventory"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    values = payload.model_dump()
+    if values.get("email"):
+        values["email"] = values["email"].lower()
+    contact = Contact(company_id=company_id, name=payload.name.strip(), **{k: v for k, v in values.items() if k != "name"})
+    db.add(contact)
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+@app.get(settings.api_v1_prefix + "/contacts", response_model=list[ContactResponse])
+def list_contacts(contact_type: str | None = None, include_archived: bool = False, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    if contact_type is not None and contact_type not in {"customer", "supplier", "both"}:
+        raise HTTPException(status_code=422, detail="Invalid contact type")
+    _, company_id, _ = scope
+    query = db.query(Contact).filter_by(company_id=company_id)
+    if contact_type is not None:
+        query = query.filter(Contact.contact_type.in_([contact_type, "both"]))
+    if not include_archived:
+        query = query.filter_by(is_active=True)
+    return query.order_by(Contact.name).all()
+
+
+@app.post(settings.api_v1_prefix + "/contacts/{contact_id}/archive", response_model=ContactResponse)
+def archive_contact(contact_id: str, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "sales", "inventory"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    contact = db.query(Contact).filter_by(id=contact_id, company_id=company_id).first()
+    if contact is None:
+        raise HTTPException(status_code=404, detail="Contact not found")
+    contact.is_active = False
+    db.commit()
+    db.refresh(contact)
+    return contact
