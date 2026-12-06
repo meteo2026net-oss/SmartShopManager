@@ -421,6 +421,154 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     }
   }
 
+  Future<void> _returnSale(Map<String, dynamic> invoice) async {
+    try {
+      final detail = await widget.repository.salesDetail(
+        widget.companyId,
+        invoice['id'].toString(),
+      );
+      final lines = (detail['lines'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .where((line) => (line['returnable_quantity'] as num? ?? 0) > 0)
+          .toList();
+      if (lines.isEmpty || !mounted) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('لا توجد كميات متبقية قابلة للإرجاع')),
+          );
+        }
+        return;
+      }
+      final reason = TextEditingController();
+      final quantity = TextEditingController(
+        text: (lines.first['returnable_quantity'] as num).toInt().toString(),
+      );
+      var selectedLineId = lines.first['id'].toString();
+      var refundMethod = 'cash';
+      final result = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => Directionality(
+            textDirection: widgets.TextDirection.rtl,
+            child: AlertDialog(
+              title: Text('مرتجع الفاتورة ' + invoice['invoice_number'].toString()),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      value: selectedLineId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'الصنف المرتجع'),
+                      items: [
+                        for (final line in lines)
+                          DropdownMenuItem(
+                            value: line['id'].toString(),
+                            child: Text(
+                              line['product_name'].toString() +
+                              ' · متاح ' + line['returnable_quantity'].toString(),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setDialogState(() {
+                          selectedLineId = value;
+                          final selected = lines.firstWhere(
+                            (line) => line['id'].toString() == value,
+                          );
+                          quantity.text = selected['returnable_quantity'].toString();
+                        });
+                      },
+                    ),
+                    TextField(
+                      controller: quantity,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'الكمية المراد إرجاعها'),
+                    ),
+                    TextField(
+                      controller: reason,
+                      maxLines: 2,
+                      decoration: const InputDecoration(labelText: 'سبب الإرجاع'),
+                    ),
+                    DropdownButtonFormField<String>(
+                      value: refundMethod,
+                      decoration: const InputDecoration(labelText: 'طريقة رد المبلغ'),
+                      items: const [
+                        DropdownMenuItem(value: 'cash', child: Text('نقداً')),
+                        DropdownMenuItem(value: 'card', child: Text('بطاقة')),
+                        DropdownMenuItem(value: 'bank_transfer', child: Text('تحويل بنكي')),
+                        DropdownMenuItem(value: 'other', child: Text('أخرى')),
+                      ],
+                      onChanged: (value) =>
+                          setDialogState(() => refundMethod = value ?? refundMethod),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final selected = lines.firstWhere(
+                      (line) => line['id'].toString() == selectedLineId,
+                    );
+                    final count = int.tryParse(quantity.text.trim());
+                    final remaining = (selected['returnable_quantity'] as num).toInt();
+                    if (count != null && count > 0 && count <= remaining &&
+                        reason.text.trim().length >= 3) {
+                      Navigator.pop(dialogContext, {
+                        'lineId': selectedLineId,
+                        'quantity': count.toString(),
+                        'reason': reason.text.trim(),
+                        'method': refundMethod,
+                      });
+                    }
+                  },
+                  child: const Text('تأكيد المرتجع'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      reason.dispose();
+      quantity.dispose();
+      if (result == null || !mounted) return;
+      final returnNumber = 'RET-' + DateTime.now().microsecondsSinceEpoch.toString();
+      final response = await widget.repository.createSalesReturn(
+        widget.companyId,
+        invoice['id'].toString(),
+        returnNumber: returnNumber,
+        reason: result['reason']!,
+        refundMethod: result['method']!,
+        invoiceLineId: result['lineId']!,
+        quantity: int.parse(result['quantity']!),
+      );
+      if (mounted) {
+        _refresh();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تم تسجيل المرتجع ' + returnNumber +
+              ' · المسترد ' + _money(response['refunded_minor']),
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تسجيل المرتجع: ' + error.toString())),
+        );
+      }
+    }
+  }
+
   Widget _salesList(_OperationsData data) => ListView(
         padding: const EdgeInsets.all(12),
         children: [
@@ -447,9 +595,18 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
                       : ''),
                 ),
                 isThreeLine: true,
-                trailing: row['status'] == 'paid'
-                    ? Text(_money(row['total_minor']))
-                    : IconButton(
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'إرجاع أصناف من الفاتورة',
+                      onPressed: () => _returnSale(row),
+                      icon: const Icon(Icons.assignment_return_outlined),
+                    ),
+                    if (row['status'] == 'paid')
+                      Text(_money(row['total_minor']))
+                    else
+                      IconButton(
                         tooltip: 'تحصيل دفعة',
                         onPressed: (row['total_minor'] as num).toInt() -
                                     (row['paid_minor'] as num).toInt() -
@@ -461,6 +618,8 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
                                 ),
                         icon: const Icon(Icons.payments_outlined),
                       ),
+                  ],
+                ),
               ),
             ),
         ],
