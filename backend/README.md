@@ -12,6 +12,7 @@ This is the first central API foundation for the Flutter client.
 - `GET/POST /api/v1/companies/{company_id}/products` — company-scoped product catalog.
 - `GET /api/v1/companies/{company_id}/stock` and `POST .../stock/receipts` — stock balances and receipts.
 - `GET/POST /api/v1/companies/{company_id}/repairs` — repair intake and queue.
+- `POST /api/v1/companies/{company_id}/repairs/{repair_id}/status` — guarded repair status transitions.
 - `GET/POST /api/v1/companies/{company_id}/sales` — sales invoice listing and creation with stock deduction.
 - `POST /api/v1/companies/{company_id}/sales/{invoice_id}/payments` — partial/final invoice payments with overpayment guard.
 - `GET/POST /api/v1/companies/{company_id}/purchases` — purchase order listing and creation.
