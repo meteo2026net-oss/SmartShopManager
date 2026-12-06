@@ -646,7 +646,7 @@ class StoreRepository {
       'sync_outbox',
       where: 'company_id = ? AND synced_at IS NULL',
       whereArgs: [companyId],
-      orderBy: 'created_at ASC',
+      orderBy: 'created_at ASC, rowid ASC',
       limit: limit,
     );
   }
