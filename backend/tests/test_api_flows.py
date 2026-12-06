@@ -1,0 +1,75 @@
+from uuid import UUID, uuid4
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def register(email: str) -> tuple[str, str]:
+    response = client.post("/api/v1/auth/register", json={
+        "display_name": "Test Owner",
+        "email": email,
+        "password": "safe-test-password-2026",
+        "company_name": "Test Shop",
+        "base_currency": "GBP",
+    })
+    assert response.status_code == 201, response.text
+    token = response.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    companies = client.get("/api/v1/companies", headers=headers)
+    assert companies.status_code == 200, companies.text
+    return token, companies.json()[0]["id"]
+
+
+def test_registration_creates_company_branch_and_warehouse():
+    token, company_id = register(f"{uuid4()}@example.test")
+    headers = {"Authorization": f"Bearer {token}"}
+    branches = client.get(f"/api/v1/companies/{company_id}/branches", headers=headers)
+    assert branches.status_code == 200
+    assert len(branches.json()) == 1
+    assert branches.json()[0]["code"] == "MAIN"
+
+
+def test_company_membership_prevents_cross_tenant_reads():
+    token, _ = register(f"{uuid4()}@example.test")
+    headers = {"Authorization": f"Bearer {token}"}
+    response = client.get(f"/api/v1/companies/{uuid4()}/branches", headers=headers)
+    assert response.status_code == 404
+
+
+def test_product_and_stock_receipt_flow():
+    token, company_id = register(f"{uuid4()}@example.test")
+    headers = {"Authorization": f"Bearer {token}"}
+    branch = client.get(f"/api/v1/companies/{company_id}/branches", headers=headers).json()[0]
+    product_response = client.post(
+        f"/api/v1/companies/{company_id}/products",
+        headers=headers,
+        json={"sku": "TEST-001", "name": "Test item", "unit_price_minor": 1299, "cost_price_minor": 500},
+    )
+    assert product_response.status_code == 201, product_response.text
+    product_id = product_response.json()["id"]
+
+    # The first-run workspace provisions a main warehouse with a stable code.
+    from app.database import SessionLocal
+    from app.models import Warehouse
+    with SessionLocal() as db:
+        warehouse = db.query(Warehouse).filter_by(company_id=UUID(company_id), branch_id=UUID(branch["id"])).one()
+        warehouse_id = str(warehouse.id)
+
+    receipt = client.post(
+        f"/api/v1/companies/{company_id}/stock/receipts",
+        headers=headers,
+        json={
+            "branch_id": branch["id"],
+            "warehouse_id": warehouse_id,
+            "product_id": product_id,
+            "quantity": 7,
+            "reference": "TEST-RECEIPT",
+        },
+    )
+    assert receipt.status_code == 201, receipt.text
+    balances = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers)
+    assert balances.status_code == 200
+    assert balances.json()[0]["quantity"] == 7
