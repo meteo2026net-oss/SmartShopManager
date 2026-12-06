@@ -308,9 +308,23 @@ void main() {
       );
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
-    final repository = RemoteOperationsRepository(api);
+    String? cachedCompanyId;
+    String? cachedKey;
+    Object? cachedPayload;
+    final repository = RemoteOperationsRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        cachedCompanyId = companyId;
+        cachedKey = key;
+        cachedPayload = payload;
+      },
+      cacheReader: (key) async => cachedKey == key ? cachedPayload : null,
+    );
     final rows = await repository.stockMovements('company-1');
     expect(rows.single['movement_type'], 'transfer_out');
+    expect(cachedCompanyId, 'company-1');
+    expect(cachedKey, contains('company-1|/api/v1/companies/company-1/stock/movements'));
+    expect(cachedPayload, isA<List<Map<String, dynamic>>>());
     api.close();
   });
 
