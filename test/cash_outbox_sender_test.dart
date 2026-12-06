@@ -66,6 +66,7 @@ void main() {
       expect(
         jsonDecode(request.body),
         {
+          'id': 'local-tx-1',
           'account_id': 'account-1',
           'direction': 'in',
           'category': 'Sale',
@@ -82,6 +83,7 @@ void main() {
     final result = await sender(entry(
       entityType: 'cash_transaction',
       payload: {
+        'id': 'local-tx-1',
         'accountId': 'account-1',
         'direction': 'in',
         'category': 'Sale',
