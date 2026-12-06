@@ -3,6 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -76,7 +77,7 @@ def create_cash_account(company_id: uuid.UUID, payload: CashAccountCreate,
     db.add(account)
     try:
         db.commit()
-    except Exception as exc:
+    except IntegrityError as exc:
         db.rollback()
         if "uq_cash_account_company_branch_name" in str(exc):
             raise HTTPException(status_code=409, detail="An account with this name already exists in the branch") from None
