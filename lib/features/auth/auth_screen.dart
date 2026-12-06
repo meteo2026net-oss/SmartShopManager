@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use, require_trailing_commas
+
 import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
@@ -85,7 +87,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           _field('الاسم الكامل', _name),
                           _field('اسم الشركة أو المتجر', _company),
                           DropdownButtonFormField<String>(
-                            value: _currency,
+                            initialValue: _currency,
                             decoration: const InputDecoration(labelText: 'العملة الأساسية', border: OutlineInputBorder()),
                             items: const [
                               DropdownMenuItem(value: 'USD', child: Text('USD')),
