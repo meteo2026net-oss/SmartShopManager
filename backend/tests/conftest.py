@@ -3,6 +3,7 @@ import pytest
 from app.database import Base, engine
 import app.models  # noqa: F401 - register all ORM tables before metadata creation
 import app.commerce_models  # noqa: F401 - register commerce tables
+import app.finance_models  # noqa: F401 - register finance tables
 
 
 @pytest.fixture(autouse=True)
