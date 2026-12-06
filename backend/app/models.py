@@ -55,7 +55,7 @@ class Branch(Base):
 
 class Product(Base):
     __tablename__ = "products"
-    __table_args__ = (UniqueConstraint("company_id", "sku", name="uq_product_company_sku"),)
+    __table_args__ = (UniqueConstraint("company_id", "sku", name="uq_product_company_sku"), UniqueConstraint("company_id", "id", name="uq_product_company_id"))
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
     sku: Mapped[str] = mapped_column(String(80), nullable=False)
