@@ -1,6 +1,7 @@
 import uuid
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
 
 Password = Annotated[str, StringConstraints(min_length=12, max_length=128)]
@@ -11,6 +12,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: Password
     company_name: str = Field(min_length=2, max_length=200)
+    base_currency: str = Field(default="GBP", min_length=3, max_length=3, pattern=r"^[A-Za-z]{3}$")
 
 
 class LoginRequest(BaseModel):
