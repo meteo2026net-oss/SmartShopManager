@@ -433,8 +433,6 @@ void main() {
     expect(outbox.calls, 0);
     api.close();
   });
-}
-
   test('RemoteOperationsRepository queues purchase receipts with stable keys', () async {
     final outbox = _RecordingOutbox();
     var syncCalls = 0;
@@ -469,6 +467,8 @@ void main() {
     expect(syncCalls, 1);
     api.close();
   });
+
+}
 
 class _RecordingOutbox implements SyncOutboxRepository {
   int calls = 0;
