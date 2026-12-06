@@ -1,0 +1,450 @@
+// ignore_for_file: deprecated_member_use, require_trailing_commas, prefer_interpolation_to_compose_strings
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import 'remote_operations_repository.dart';
+
+class RemoteOperationsScreen extends StatefulWidget {
+  const RemoteOperationsScreen({
+    required this.companyId,
+    required this.currencyCode,
+    required this.repository,
+    super.key,
+  });
+
+  final String companyId;
+  final String currencyCode;
+  final RemoteOperationsRepository repository;
+
+  @override
+  State<RemoteOperationsScreen> createState() => _RemoteOperationsScreenState();
+}
+
+class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
+    with SingleTickerProviderStateMixin {
+  late Future<_OperationsData> _future;
+  late final TabController _tabs;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 2, vsync: this);
+    _future = _load();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  Future<_OperationsData> _load() async {
+    final values = await Future.wait([
+      widget.repository.branches(widget.companyId),
+      widget.repository.products(widget.companyId),
+      widget.repository.sales(widget.companyId),
+      widget.repository.purchases(widget.companyId),
+    ]);
+    return _OperationsData(
+      branches: values[0],
+      products: values[1],
+      sales: values[2],
+      purchases: values[3],
+    );
+  }
+
+  void _refresh() => setState(() => _future = _load());
+
+  String _money(dynamic minor) => NumberFormat.currency(name: widget.currencyCode)
+      .format((minor as num? ?? 0).toDouble() / 100);
+
+  Future<void> _create(bool sale, _OperationsData data) async {
+    if (data.branches.isEmpty || data.products.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('أضف فرعاً ومنتجاً قبل تنفيذ العملية')),
+      );
+      return;
+    }
+    final number = TextEditingController(
+      text: (sale ? 'INV-' : 'PO-') + DateTime.now().millisecondsSinceEpoch.toString(),
+    );
+    final party = TextEditingController();
+    final quantity = TextEditingController(text: '1');
+    final amount = TextEditingController(text: '0');
+    final paid = TextEditingController(text: '0');
+    var branchId = data.branches.first['id'].toString();
+    var productId = data.products.first['id'].toString();
+    var warehouses = await widget.repository.warehouses(widget.companyId, branchId);
+    var warehouseId = warehouses.isEmpty ? null : warehouses.first['id'].toString();
+    if (!mounted) return;
+    final draft = await showDialog<_OperationDraft>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: Text(sale ? 'إنشاء فاتورة بيع' : 'إنشاء أمر شراء'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: number,
+                      decoration: InputDecoration(labelText: sale ? 'رقم الفاتورة' : 'رقم أمر الشراء'),
+                    ),
+                    if (!sale)
+                      TextField(
+                        controller: party,
+                        decoration: const InputDecoration(labelText: 'اسم المورد'),
+                      ),
+                    DropdownButtonFormField<String>(
+                      value: branchId,
+                      decoration: const InputDecoration(labelText: 'الفرع'),
+                      items: data.branches.map((item) => DropdownMenuItem(
+                        value: item['id'].toString(),
+                        child: Text(item['name'].toString()),
+                      )).toList(),
+                      onChanged: (value) async {
+                        if (value == null) return;
+                        final next = await widget.repository.warehouses(widget.companyId, value);
+                        setDialogState(() {
+                          branchId = value;
+                          warehouses = next;
+                          warehouseId = next.isEmpty ? null : next.first['id'].toString();
+                        });
+                      },
+                    ),
+                    DropdownButtonFormField<String>(
+                      value: warehouseId,
+                      decoration: const InputDecoration(labelText: 'المستودع'),
+                      items: warehouses.map((item) => DropdownMenuItem(
+                        value: item['id'].toString(),
+                        child: Text(item['name'].toString()),
+                      )).toList(),
+                      onChanged: (value) => setDialogState(() => warehouseId = value),
+                    ),
+                    DropdownButtonFormField<String>(
+                      value: productId,
+                      decoration: const InputDecoration(labelText: 'المنتج'),
+                      items: data.products.map((item) => DropdownMenuItem(
+                        value: item['id'].toString(),
+                        child: Text(item['name'].toString()),
+                      )).toList(),
+                      onChanged: (value) => setDialogState(() {
+                        if (value != null) {
+                          productId = value;
+                          final product = data.products.firstWhere(
+                            (item) => item['id'].toString() == value,
+                          );
+                          amount.text = (sale
+                              ? product['unit_price_minor']
+                              : product['cost_price_minor']).toString();
+                        }
+                      }),
+                    ),
+                    TextField(
+                      controller: quantity,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'الكمية'),
+                    ),
+                    TextField(
+                      controller: amount,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: sale ? 'سعر الوحدة (أصغر وحدة)' : 'تكلفة الوحدة (أصغر وحدة)',
+                      ),
+                    ),
+                    if (sale)
+                      TextField(
+                        controller: paid,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'الدفعة الأولى (أصغر وحدة)'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final count = int.tryParse(quantity.text.trim());
+                  final unit = int.tryParse(amount.text.trim());
+                  final initial = int.tryParse(paid.text.trim()) ?? 0;
+                  if (number.text.trim().isEmpty ||
+                      warehouseId == null ||
+                      (!sale && party.text.trim().length < 2) ||
+                      count == null || count <= 0 ||
+                      unit == null || unit < 0 ||
+                      initial < 0 || (sale && initial > count * unit)) {
+                    return;
+                  }
+                  Navigator.pop(dialogContext, _OperationDraft(
+                    number: number.text.trim(),
+                    party: party.text.trim(),
+                    branchId: branchId,
+                    warehouseId: warehouseId!,
+                    productId: productId,
+                    quantity: count,
+                    unitMinor: unit,
+                    initialPaymentMinor: initial,
+                  ));
+                },
+                child: Text(sale ? 'حفظ الفاتورة' : 'إنشاء الأمر'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    number.dispose();
+    party.dispose();
+    quantity.dispose();
+    amount.dispose();
+    paid.dispose();
+    if (draft == null || !mounted) return;
+    try {
+      if (sale) {
+        await widget.repository.createSale(
+          widget.companyId,
+          branchId: draft.branchId,
+          warehouseId: draft.warehouseId,
+          invoiceNumber: draft.number,
+          productId: draft.productId,
+          quantity: draft.quantity,
+          unitPriceMinor: draft.unitMinor,
+          initialPaymentMinor: draft.initialPaymentMinor,
+          paymentMethod: 'cash',
+        );
+      } else {
+        await widget.repository.createPurchase(
+          widget.companyId,
+          branchId: draft.branchId,
+          warehouseId: draft.warehouseId,
+          orderNumber: draft.number,
+          supplierName: draft.party,
+          productId: draft.productId,
+          quantity: draft.quantity,
+          unitCostMinor: draft.unitMinor,
+        );
+      }
+      if (!mounted) return;
+      _refresh();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(sale ? 'تم حفظ فاتورة البيع' : 'تم إنشاء أمر الشراء')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تنفيذ العملية: ' + error.toString())),
+        );
+      }
+    }
+  }
+
+  Future<void> _receive(Map<String, dynamic> order) async {
+    try {
+      final detail = await widget.repository.purchaseDetail(
+        widget.companyId,
+        order['id'].toString(),
+      );
+      final lines = (detail['lines'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      final line = lines.firstWhere(
+        (item) => (item['quantity_ordered'] as num) > (item['quantity_received'] as num),
+        orElse: () => <String, dynamic>{},
+      );
+      if (line.isEmpty) return;
+      final remaining = (line['quantity_ordered'] as num).toInt() -
+          (line['quantity_received'] as num).toInt();
+      final controller = TextEditingController(text: remaining.toString());
+      final count = await showDialog<int>(
+        context: context,
+        builder: (dialogContext) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: Text('استلام ' + order['order_number'].toString()),
+            content: TextField(
+              controller: controller,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(labelText: 'الكمية المتبقية: ' + remaining.toString()),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final value = int.tryParse(controller.text.trim());
+                  if (value != null && value > 0 && value <= remaining) {
+                    Navigator.pop(dialogContext, value);
+                  }
+                },
+                child: const Text('تأكيد الاستلام'),
+              ),
+            ],
+          ),
+        ),
+      );
+      controller.dispose();
+      if (count == null || !mounted) return;
+      await widget.repository.receivePurchase(
+        widget.companyId,
+        order['id'].toString(),
+        orderLineId: line['id'].toString(),
+        quantity: count,
+      );
+      if (mounted) {
+        _refresh();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم تسجيل استلام الكمية')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر استلام المشتريات: ' + error.toString())),
+        );
+      }
+    }
+  }
+
+  Widget _salesList(_OperationsData data) => ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          FilledButton.icon(
+            onPressed: () => _create(true, data),
+            icon: const Icon(Icons.add_shopping_cart),
+            label: const Text('فاتورة بيع جديدة'),
+          ),
+          const SizedBox(height: 8),
+          if (data.sales.isEmpty) const ListTile(title: Text('لا توجد فواتير بيع بعد')),
+          for (final row in data.sales)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.receipt_long),
+                title: Text(row['invoice_number'].toString()),
+                subtitle: Text(
+                  (row['customer_name'] ?? 'عميل نقدي').toString() +
+                  ' · ' + row['status'].toString(),
+                ),
+                trailing: Text(_money(row['total_minor'])),
+              ),
+            ),
+        ],
+      );
+
+  Widget _purchasesList(_OperationsData data) => ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          FilledButton.icon(
+            onPressed: () => _create(false, data),
+            icon: const Icon(Icons.add_business),
+            label: const Text('أمر شراء جديد'),
+          ),
+          const SizedBox(height: 8),
+          if (data.purchases.isEmpty) const ListTile(title: Text('لا توجد أوامر شراء بعد')),
+          for (final row in data.purchases)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: Text(row['order_number'].toString()),
+                subtitle: Text(
+                  row['supplier_name'].toString() + ' · ' + row['status'].toString(),
+                ),
+                trailing: row['status'] == 'received' || row['status'] == 'cancelled'
+                    ? const Icon(Icons.check_circle_outline)
+                    : IconButton(
+                        tooltip: 'استلام بضاعة',
+                        onPressed: () => _receive(row),
+                        icon: const Icon(Icons.move_to_inbox_outlined),
+                      ),
+              ),
+            ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('المبيعات والمشتريات'),
+            actions: [
+              IconButton(
+                onPressed: _refresh,
+                icon: const Icon(Icons.refresh),
+                tooltip: 'تحديث',
+              ),
+            ],
+            bottom: TabBar(
+              controller: _tabs,
+              tabs: const [
+                Tab(text: 'المبيعات', icon: Icon(Icons.point_of_sale)),
+                Tab(text: 'المشتريات', icon: Icon(Icons.shopping_bag_outlined)),
+              ],
+            ),
+          ),
+          body: FutureBuilder<_OperationsData>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(child: Text('تعذر تحميل العمليات: ' + snapshot.error.toString()));
+              }
+              final data = snapshot.data!;
+              return TabBarView(
+                controller: _tabs,
+                children: [_salesList(data), _purchasesList(data)],
+              );
+            },
+          ),
+        ),
+      );
+}
+
+class _OperationsData {
+  const _OperationsData({
+    required this.branches,
+    required this.products,
+    required this.sales,
+    required this.purchases,
+  });
+
+  final List<Map<String, dynamic>> branches;
+  final List<Map<String, dynamic>> products;
+  final List<Map<String, dynamic>> sales;
+  final List<Map<String, dynamic>> purchases;
+}
+
+class _OperationDraft {
+  const _OperationDraft({
+    required this.number,
+    required this.party,
+    required this.branchId,
+    required this.warehouseId,
+    required this.productId,
+    required this.quantity,
+    required this.unitMinor,
+    required this.initialPaymentMinor,
+  });
+
+  final String number;
+  final String party;
+  final String branchId;
+  final String warehouseId;
+  final String productId;
+  final int quantity;
+  final int unitMinor;
+  final int initialPaymentMinor;
+}
