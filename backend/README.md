@@ -9,6 +9,8 @@ This is the first central API foundation for the Flutter client.
 - `POST /api/v1/auth/register` and `POST /api/v1/auth/token` — account creation and login.
 - `GET /api/v1/companies` — companies the signed-in user belongs to.
 - `GET/POST /api/v1/companies/{company_id}/branches` — branch listing and owner/admin branch creation.
+- `GET/POST /api/v1/companies/{company_id}/members` — list members and add an existing account with a company role.
+- `PATCH /api/v1/companies/{company_id}/members/{membership_id}/role` — guarded role changes; only the owner may appoint an administrator.
 - `GET/POST /api/v1/companies/{company_id}/products` — company-scoped product catalog.
 - `GET /api/v1/companies/{company_id}/stock` and `POST .../stock/receipts` — stock balances and receipts.
 - `GET/POST /api/v1/companies/{company_id}/repairs` — repair intake and queue.
@@ -51,4 +53,4 @@ The container applies all unapplied, ordered SQL migrations before starting the 
 
 ## Current limitations
 
-This is an initial backend foundation, not a production release. Refresh-token rotation, password reset/email verification, rate limiting, audit trails, idempotency keys, double-entry general ledger, cash reconciliation, refresh-token rotation, password reset/email verification, rate limiting, audit trails, idempotency keys, Google Drive OAuth and migration rollback are still pending. Sales, purchase receiving and operating-expense endpoints are now an initial workflow layer, not a complete accounting package. Review and run all tests before deployment.
+This is an initial backend foundation, not a production release. Refresh-token rotation, password reset/email verification, rate limiting, audit trails, idempotency keys, double-entry general ledger, cash reconciliation, Google Drive OAuth and migration rollback are still pending. Sales, purchase receiving and operating-expense endpoints are now an initial workflow layer, not a complete accounting package. Review and run all tests before deployment.
