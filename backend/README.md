@@ -12,6 +12,11 @@ This is the first central API foundation for the Flutter client.
 - `GET/POST /api/v1/companies/{company_id}/products` — company-scoped product catalog.
 - `GET /api/v1/companies/{company_id}/stock` and `POST .../stock/receipts` — stock balances and receipts.
 - `GET/POST /api/v1/companies/{company_id}/repairs` — repair intake and queue.
+- `GET/POST /api/v1/companies/{company_id}/sales` — sales invoice listing and creation with stock deduction.
+- `POST /api/v1/companies/{company_id}/sales/{invoice_id}/payments` — partial/final invoice payments with overpayment guard.
+- `GET/POST /api/v1/companies/{company_id}/purchases` — purchase order listing and creation.
+- `POST /api/v1/companies/{company_id}/purchases/{order_id}/receipts` — partial/full receiving with inventory movements.
+- `GET/POST /api/v1/companies/{company_id}/expenses` — company-scoped operating expenses.
 
 ## Local development
 
@@ -32,7 +37,7 @@ Copy `.env.example` to `.env`, generate a unique URL-safe database password and 
 docker compose up --build -d
 ```
 
-The container applies versioned SQL migrations before starting the API. PostgreSQL is not published to the host; only the API port is published, bound to loopback for a reverse proxy. The API retains outbound connectivity for future provider integrations.
+The container applies all unapplied, ordered SQL migrations before starting the API. Migration versions are recorded in `schema_migrations`. PostgreSQL is not published to the host; only the API port is published, bound to loopback for a reverse proxy. The API retains outbound connectivity for future provider integrations.
 
 ## Security boundaries
 
@@ -45,4 +50,4 @@ The container applies versioned SQL migrations before starting the API. PostgreS
 
 ## Current limitations
 
-This is an initial backend foundation, not a production release. Refresh-token rotation, password reset/email verification, rate limiting, audit trails, idempotency keys, full accounting/sales/purchase workflows, Google Drive OAuth and migration rollback are still pending. Review and run all tests before deployment.
+This is an initial backend foundation, not a production release. Refresh-token rotation, password reset/email verification, rate limiting, audit trails, idempotency keys, double-entry general ledger, cash reconciliation, refresh-token rotation, password reset/email verification, rate limiting, audit trails, idempotency keys, Google Drive OAuth and migration rollback are still pending. Sales, purchase receiving and operating-expense endpoints are now an initial workflow layer, not a complete accounting package. Review and run all tests before deployment.
