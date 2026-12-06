@@ -30,7 +30,7 @@ class _RemoteStockTransfersScreenState
   @override
   void initState() {
     super.initState();
-    _refresh();
+    _transfers = _load();
   }
 
   Future<List<Map<String, dynamic>>> _load() async {
@@ -43,7 +43,12 @@ class _RemoteStockTransfersScreenState
         : const [];
   }
 
-  void _refresh() => setState(() => _transfers = _load());
+  void _refresh() {
+    final nextLoad = _load();
+    setState(() {
+      _transfers = nextLoad;
+    });
+  }
 
   String _status(String value) => switch (value) {
         'draft' => 'مسودة',
