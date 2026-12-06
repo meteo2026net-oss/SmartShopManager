@@ -1,0 +1,99 @@
+import 'package:flutter/material.dart';
+
+import '../../core/network/api_client.dart';
+
+class ApiHomeScreen extends StatefulWidget {
+  const ApiHomeScreen({required this.company, required this.api, super.key});
+  final Map<String, dynamic> company;
+  final ApiClient api;
+  @override
+  State<ApiHomeScreen> createState() => _ApiHomeScreenState();
+}
+
+class _ApiHomeScreenState extends State<ApiHomeScreen> {
+  late Future<dynamic> _products;
+  @override
+  void initState() {
+    super.initState();
+    _products = _loadProducts();
+  }
+
+  Future<dynamic> _loadProducts() => widget.api.get('/api/v1/products', companyId: widget.company['id'] as String);
+  void _refresh() => setState(() => _products = _loadProducts());
+
+  Future<void> _addProduct() async {
+    final sku = TextEditingController();
+    final name = TextEditingController();
+    final form = GlobalKey<FormState>();
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('إضافة منتج إلى الخادم'),
+        content: Form(
+          key: form,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextFormField(controller: sku, decoration: const InputDecoration(labelText: 'رمز المنتج SKU'), validator: (v) => v == null || v.trim().isEmpty ? 'مطلوب' : null),
+            TextFormField(controller: name, decoration: const InputDecoration(labelText: 'اسم المنتج'), validator: (v) => v == null || v.trim().isEmpty ? 'مطلوب' : null),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () { if (form.currentState!.validate()) Navigator.pop(context, true); }, child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (accepted == true) {
+      try {
+        await widget.api.post('/api/v1/products', companyId: widget.company['id'] as String, body: {
+          'sku': sku.text.trim(), 'name': name.text.trim(), 'unit_price_minor': 0, 'cost_price_minor': 0,
+        });
+        _refresh();
+      } catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+    sku.dispose(); name.dispose();
+  }
+
+  Future<void> _logout() async {
+    await widget.api.clearToken();
+    if (!mounted) return;
+    Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(title: const Text('SmartShopManager'), actions: [IconButton(onPressed: _logout, tooltip: 'تسجيل الخروج', icon: const Icon(Icons.logout))]),
+          floatingActionButton: FloatingActionButton.extended(onPressed: _addProduct, icon: const Icon(Icons.add), label: const Text('إضافة منتج')),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(child: ListTile(
+                leading: const Icon(Icons.business, color: Color(0xFF176B5B)),
+                title: Text(widget.company['name']?.toString() ?? 'الشركة'),
+                subtitle: Text('الدور: ${widget.company['role'] ?? '—'} • العملة: ${widget.company['base_currency'] ?? '—'}'),
+              )),
+              const SizedBox(height: 16),
+              Text('المنتجات المحفوظة على الخادم', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              FutureBuilder<dynamic>(
+                future: _products,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) return const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
+                  if (snapshot.hasError) return Card(child: ListTile(title: const Text('تعذر تحميل المنتجات'), subtitle: Text(snapshot.error.toString()), trailing: IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh))));
+                  final rows = snapshot.data as List? ?? const [];
+                  if (rows.isEmpty) return const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('لا توجد منتجات بعد. أضف أول منتج للبدء.')));
+                  return Card(child: Column(children: rows.map((item) {
+                    final product = Map<String, dynamic>.from(item as Map);
+                    return ListTile(leading: const Icon(Icons.inventory_2_outlined), title: Text(product['name'].toString()), subtitle: Text('SKU: ${product['sku']}'));
+                  }).toList()));
+                },
+              ),
+              const SizedBox(height: 80),
+            ],
+          ),
+        ),
+      );
+}
