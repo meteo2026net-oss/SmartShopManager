@@ -45,8 +45,9 @@ class CashRepository {
         'opening_balance_minor': openingBalanceMinor,
         'created_at': now,
       });
+      final operationId = _uuid.v4();
       await txn.insert('sync_outbox', {
-        'id': _uuid.v4(),
+        'id': operationId,
         'company_id': companyId,
         'entity_type': 'cash_account',
         'entity_id': id.trim(),
@@ -59,6 +60,10 @@ class CashRepository {
           'openingBalanceMinor': openingBalanceMinor,
         }),
         'created_at': now,
+        'updated_at': now,
+        'attempt_count': 0,
+        'state': 'pending',
+        'idempotency_key': operationId,
       });
     });
   }
