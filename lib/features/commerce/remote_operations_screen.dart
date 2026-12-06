@@ -782,31 +782,36 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        Row(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: Text('أرصدة المخزون حسب المستودع', style: Theme.of(context).textTheme.titleLarge)),
-            OutlinedButton.icon(
-              onPressed: () => _adjustStock(data),
-              icon: const Icon(Icons.tune),
-              label: const Text('تسوية'),
-            ),
-            const SizedBox(width: 6),
-            OutlinedButton.icon(
-              onPressed: () => _transferStock(data),
-              icon: const Icon(Icons.swap_horiz),
-              label: const Text('تحويل'),
-            ),
-            const SizedBox(width: 6),
-            OutlinedButton.icon(
-              onPressed: _addBranch,
-              icon: const Icon(Icons.store_mall_directory_outlined),
-              label: const Text('فرع جديد'),
-            ),
-            const SizedBox(width: 6),
-            OutlinedButton.icon(
-              onPressed: () => _addWarehouse(data),
-              icon: const Icon(Icons.add_business),
-              label: const Text('مستودع جديد'),
+            Text('أرصدة المخزون حسب المستودع', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => _adjustStock(data),
+                  icon: const Icon(Icons.tune),
+                  label: const Text('تسوية'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _transferStock(data),
+                  icon: const Icon(Icons.swap_horiz),
+                  label: const Text('تحويل'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _addBranch,
+                  icon: const Icon(Icons.store_mall_directory_outlined),
+                  label: const Text('فرع جديد'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _addWarehouse(data),
+                  icon: const Icon(Icons.add_business),
+                  label: const Text('مستودع جديد'),
+                ),
+              ],
             ),
           ],
         ),
