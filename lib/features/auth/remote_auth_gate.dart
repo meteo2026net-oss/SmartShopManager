@@ -132,6 +132,94 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
     if (mounted) widget.onLogout();
   }
 
+  Future<void> _changePassword() async {
+    final currentPassword = TextEditingController();
+    final newPassword = TextEditingController();
+    final confirmation = TextEditingController();
+    String? validationError;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('تغيير كلمة المرور'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: currentPassword,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'كلمة المرور الحالية'),
+                ),
+                TextField(
+                  controller: newPassword,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة (12 حرفاً على الأقل)'),
+                ),
+                TextField(
+                  controller: confirmation,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة'),
+                ),
+                if (validationError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      validationError!,
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    ),
+                  ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (currentPassword.text.isEmpty) {
+                    setDialogState(() => validationError = 'أدخل كلمة المرور الحالية');
+                  } else if (newPassword.text.length < 12) {
+                    setDialogState(() => validationError = 'كلمة المرور الجديدة يجب ألا تقل عن 12 حرفاً');
+                  } else if (newPassword.text != confirmation.text) {
+                    setDialogState(() => validationError = 'تأكيد كلمة المرور غير مطابق');
+                  } else {
+                    Navigator.pop(dialogContext, true);
+                  }
+                },
+                child: const Text('تأكيد التغيير'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (confirmed != true) return;
+      await widget.auth.changePassword(
+        currentPassword: currentPassword.text,
+        newPassword: newPassword.text,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم تغيير كلمة المرور وتحديث الجلسة الحالية')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        final message = error is ApiException
+            ? error.message
+            : 'تعذر تغيير كلمة المرور؛ تحقق من الاتصال وحاول مجدداً';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
+    } finally {
+      currentPassword.dispose();
+      newPassword.dispose();
+      confirmation.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Directionality(
         textDirection: TextDirection.rtl,
@@ -139,6 +227,11 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
           appBar: AppBar(
             title: const Text('مساحة العمل'),
             actions: [
+              IconButton(
+                onPressed: _changePassword,
+                tooltip: 'تغيير كلمة المرور',
+                icon: const Icon(Icons.key_outlined),
+              ),
               IconButton(
                 onPressed: _logout,
                 tooltip: 'تسجيل الخروج',
