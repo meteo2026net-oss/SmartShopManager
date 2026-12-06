@@ -9,6 +9,8 @@ depends_on = None
 
 
 def upgrade():
+    # Required for composite tenant-scoped foreign keys from payments and purchases.
+    op.create_unique_constraint("uq_contact_company_id", "contacts", ["company_id", "id"])
     op.create_table(
         "cash_accounts",
         sa.Column("id", sa.String(36), primary_key=True),
@@ -59,3 +61,4 @@ def upgrade():
 def downgrade():
     op.drop_table("cash_transactions")
     op.drop_table("cash_accounts")
+    op.drop_constraint("uq_contact_company_id", "contacts", type_="unique")
