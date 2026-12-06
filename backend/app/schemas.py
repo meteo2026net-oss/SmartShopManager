@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
 
 Password = Annotated[str, StringConstraints(min_length=12, max_length=128)]
@@ -14,10 +14,38 @@ class RegisterRequest(BaseModel):
     company_name: str = Field(min_length=2, max_length=200)
     base_currency: str = Field(default="GBP", min_length=3, max_length=3, pattern=r"^[A-Za-z]{3}$")
 
+    @field_validator("display_name", "company_name", mode="before")
+    @classmethod
+    def normalize_required_names(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+        return value
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value):
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+    @field_validator("base_currency", mode="before")
+    @classmethod
+    def normalize_currency(cls, value):
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
+
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value):
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
 
 
 class TokenResponse(BaseModel):
