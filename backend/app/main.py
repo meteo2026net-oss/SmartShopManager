@@ -1007,7 +1007,11 @@ def create_repair(payload: RepairCreate, scope: tuple[User, str, str] = Depends(
                 and existing.warehouse_id == payload.warehouse_id
                 and existing.device_type == payload.device_type.strip()
                 and existing.issue_description == payload.issue_description.strip()
-                and existing_parts == existing_parts
+                and existing.brand == payload.brand
+                and existing.model == payload.model
+                and existing.serial_number == payload.serial_number
+                and existing.imei == payload.imei
+                and existing.estimated_cost_minor == payload.estimated_cost_minor
                 and expected_parts == actual_parts
             )
             if same:
