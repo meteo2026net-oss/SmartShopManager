@@ -186,6 +186,43 @@ void main() {
     api.close();
   },);
 
+  test('purchase receipt sender preserves order-line IDs and idempotency', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/purchases/purchase-1/receipts',
+      );
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'reference': 'delivery-note-9',
+        'lines': [
+          {'order_line_id': 'purchase-line-1', 'quantity': 2},
+        ],
+      });
+      return http.Response(
+        jsonEncode({'order_id': 'purchase-1', 'status': 'partially_received'}),
+        200,
+      );
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final sender = CashOutboxSender(api);
+    final result = await sender(
+      entry(
+        entityType: 'purchase_receipt',
+        payload: {
+          'purchaseOrderId': 'purchase-1',
+          'reference': 'delivery-note-9',
+          'lines': [
+            {'orderLineId': 'purchase-line-1', 'quantity': 2},
+          ],
+        },
+      ),
+    );
+    expect(result['status'], 'partially_received');
+    api.close();
+  });
+
   test('purchase order sender preserves local order and line IDs', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
