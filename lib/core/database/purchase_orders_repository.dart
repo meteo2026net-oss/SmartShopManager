@@ -199,6 +199,7 @@ class PurchaseOrdersRepository {
         for (final line in lines) line['product_id'] as String: line,
       };
 
+      final receiptLines = <Map<String, dynamic>>[];
       for (final entry in receivedNowByProduct.entries) {
         final line = linesByProduct[entry.key];
         if (line == null) {
@@ -233,20 +234,25 @@ class PurchaseOrdersRepository {
           'occurred_at': now,
           'created_by': _clean(receivedBy),
         });
-        await txn.insert('sync_outbox', {
-          'id': _uuid.v4(),
-          'company_id': companyId,
-          'entity_type': 'stock_movement',
-          'entity_id': movementId,
-          'operation': 'create',
-          'payload_json': jsonEncode({
-            'purchaseOrderId': purchaseOrderId,
-            'productId': entry.key,
-            'quantity': entry.value,
-          }),
-          'created_at': now,
+        receiptLines.add({
+          'orderLineId': line['id'] as String,
+          'quantity': entry.value,
         });
       }
+
+      await _enqueue(
+        txn,
+        companyId,
+        purchaseOrderId,
+        'create',
+        now,
+        entityType: 'purchase_receipt',
+        payload: {
+          'purchaseOrderId': purchaseOrderId,
+          'reference': _clean(note),
+          'lines': receiptLines,
+        },
+      );
 
       final refreshed = await txn.query(
         'purchase_order_lines',
@@ -349,12 +355,13 @@ class PurchaseOrdersRepository {
     String orderId,
     String operation,
     String now, {
+    String entityType = 'purchase_order_create',
     required Map<String, dynamic> payload,
   }) async {
     await txn.insert('sync_outbox', {
       'id': _uuid.v4(),
       'company_id': companyId,
-      'entity_type': 'purchase_order_create',
+      'entity_type': entityType,
       'entity_id': orderId,
       'operation': operation,
       'payload_json': jsonEncode(payload),
