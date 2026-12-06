@@ -68,3 +68,25 @@ void main() {
     expect(result['id'], 'warehouse-2');
     api.close();
   });
+
+  test('RemoteOperationsRepository creates a company branch', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/branches');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['name'], 'North branch');
+      expect(body['code'], 'NORTH');
+      expect(body['address'], 'Main street');
+      return http.Response(jsonEncode({'id': 'branch-2'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+    final result = await repository.createBranch(
+      'company-1',
+      name: 'North branch',
+      code: 'NORTH',
+      address: 'Main street',
+    );
+    expect(result['id'], 'branch-2');
+    api.close();
+  });
