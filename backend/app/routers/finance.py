@@ -8,6 +8,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..accounting_service import ensure_default_chart, post_system_journal
 from ..database import get_db
 from ..dependencies import get_current_user, require_company_membership
 from ..finance_models import CashAccount, CashTransaction
@@ -78,6 +79,22 @@ def create_cash_account(company_id: uuid.UUID, payload: CashAccountCreate,
         opening_balance_minor=payload.opening_balance_minor, created_by=user.id,
     )
     db.add(account)
+    db.flush()
+    if account.opening_balance_minor > 0:
+        chart = ensure_default_chart(db, company_id)
+        asset_account = chart["SYS-CASH"] if account.account_type == "cash" else chart["SYS-BANK"]
+        post_system_journal(
+            db,
+            company_id=company_id,
+            user_id=user.id,
+            entry_number=f"SYS-CASH-OPEN-{account.id.hex}",
+            description=f"Opening balance — {account.name}",
+            reference=str(account.id),
+            lines=[
+                (asset_account, account.opening_balance_minor, 0),
+                (chart["SYS-EQUITY"], 0, account.opening_balance_minor),
+            ],
+        )
     try:
         db.commit()
     except IntegrityError as exc:
