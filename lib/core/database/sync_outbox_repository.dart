@@ -86,19 +86,28 @@ class SyncOutboxRepository {
   Future<List<SyncOutboxEntry>> claimPending({
     int limit = 20,
     DateTime? now,
+    Set<String>? entityTypes,
   }) async {
     if (limit < 1 || limit > 100) {
       throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 100');
     }
+    if (entityTypes != null && entityTypes.isEmpty) return const [];
     final db = await _database.database;
     final instant = (now ?? DateTime.now().toUtc()).toUtc();
     final timestamp = instant.toIso8601String();
+    final typeClause = entityTypes == null
+        ? ''
+        : ' AND entity_type IN (${List.filled(entityTypes.length, '?').join(',')})';
+    final queryArgs = <Object?>[
+      timestamp,
+      if (entityTypes != null) ...entityTypes,
+    ];
     return db.transaction((txn) async {
       final rows = await txn.query(
         'sync_outbox',
         where: "state IN ('pending', 'retry') AND "
-            "(next_attempt_at IS NULL OR next_attempt_at <= ?)",
-        whereArgs: [timestamp],
+            "(next_attempt_at IS NULL OR next_attempt_at <= ?)$typeClause",
+        whereArgs: queryArgs,
         orderBy: 'created_at ASC',
         limit: limit,
       );
@@ -293,18 +302,23 @@ class SyncOutboxWorker {
     required SyncOutboxRepository repository,
     required SyncOutboxSender sender,
     this.maxAttempts = 8,
+    this.supportedEntityTypes,
   })  : _repository = repository,
         _sender = sender;
 
   final SyncOutboxRepository _repository;
   final SyncOutboxSender _sender;
   final int maxAttempts;
+  final Set<String>? supportedEntityTypes;
 
   Future<SyncBatchResult> runBatch({int limit = 20}) async {
     // Recover work abandoned by a previous process before claiming a new batch.
     // Reuse each row's original idempotency key when it is sent again.
     await _repository.recoverStaleClaims();
-    final entries = await _repository.claimPending(limit: limit);
+    final entries = await _repository.claimPending(
+      limit: limit,
+      entityTypes: supportedEntityTypes,
+    );
     var synced = 0;
     var retryScheduled = 0;
     var deadLettered = 0;
