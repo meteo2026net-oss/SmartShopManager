@@ -1,0 +1,43 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import Branch, Company, Membership, User, Warehouse
+from ..schemas import LoginRequest, RegisterRequest, TokenResponse
+from ..security import create_access_token, hash_password, verify_password
+
+router = APIRouter(prefix="/auth", tags=["authentication"])
+
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    email = payload.email.lower()
+    if db.scalar(select(User.id).where(User.email == email)) is not None:
+        raise HTTPException(status_code=409, detail="Email is already registered")
+    user = User(email=email, display_name=payload.display_name.strip(), password_hash=hash_password(payload.password))
+    company = Company(name=payload.company_name.strip(), base_currency="GBP")
+    db.add_all([user, company])
+    try:
+        db.flush()
+        db.add(Membership(user_id=user.id, company_id=company.id, role="owner"))
+        branch = Branch(company_id=company.id, name="Main branch", code="MAIN")
+        db.add(branch)
+        db.flush()
+        db.add(Warehouse(company_id=company.id, branch_id=branch.id, name="Main warehouse", code="MAIN-WH"))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Account setup conflicts with an existing record") from None
+    token, expires_in = create_access_token(user.id)
+    return TokenResponse(access_token=token, expires_in=expires_in)
+
+
+@router.post("/token", response_model=TokenResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    user = db.scalar(select(User).where(User.email == payload.email.lower()))
+    if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    token, expires_in = create_access_token(user.id)
+    return TokenResponse(access_token=token, expires_in=expires_in)
