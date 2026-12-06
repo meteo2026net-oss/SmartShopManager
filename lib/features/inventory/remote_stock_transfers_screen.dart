@@ -65,8 +65,9 @@ class _RemoteStockTransfersScreenState
       );
     } catch (error) {
       if (!mounted) return;
+      _refresh();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذر تنفيذ العملية: $error')),
+        SnackBar(content: Text('تعذر تأكيد العملية؛ تم تحديث الحالة من الخادم: $error')),
       );
     }
   }
@@ -376,11 +377,12 @@ class _RemoteStockTransfersScreenState
         );
         return;
       }
+      final transferId = const Uuid().v4();
       await _run(() => widget.api.post(
             '/api/v1/companies/${widget.companyId}/stock/transfers/lifecycle',
-            idempotencyKey: const Uuid().v4(),
+            idempotencyKey: transferId,
             body: {
-              'id': const Uuid().v4(),
+              'id': transferId,
               'source_branch_id': sourceBranch,
               'destination_branch_id': destinationBranch,
               'source_warehouse_id': sourceWarehouse,
