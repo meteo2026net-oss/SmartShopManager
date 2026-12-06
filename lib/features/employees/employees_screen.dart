@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use, require_trailing_commas, prefer_interpolation_to_compose_strings
+
 import 'package:flutter/material.dart';
 
 import 'employee_repository.dart';
@@ -64,7 +66,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                   ),
                 ),
                 DropdownButtonFormField<String>(
-                  value: role,
+                  initialValue: role,
                   decoration: const InputDecoration(labelText: 'الدور'),
                   items: _roles
                       .map((value) => DropdownMenuItem(
