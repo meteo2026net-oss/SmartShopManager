@@ -29,14 +29,17 @@ void main() {
       expect(request.method, 'POST');
       expect(request.url.path, '/api/v1/companies/company-1/cash/accounts');
       expect(request.headers['idempotency-key'], 'stable-key-1');
-      expect(jsonDecode(request.body), {
-        'id': 'local-account-1',
-        'branch_id': 'branch-1',
-        'name': 'Main till',
-        'account_type': 'cash',
-        'currency_code': 'GBP',
-        'opening_balance_minor': 0,
-      },);
+      expect(
+        jsonDecode(request.body),
+        {
+          'id': 'local-account-1',
+          'branch_id': 'branch-1',
+          'name': 'Main till',
+          'account_type': 'cash',
+          'currency_code': 'GBP',
+          'opening_balance_minor': 0,
+        },
+      );
       return http.Response(jsonEncode({'id': 'remote-account-1'}), 201);
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
@@ -60,15 +63,18 @@ void main() {
     final mock = MockClient((request) async {
       expect(request.url.path, '/api/v1/companies/company-1/cash/transactions');
       expect(request.headers['idempotency-key'], 'stable-key-1');
-      expect(jsonDecode(request.body), {
-        'account_id': 'account-1',
-        'direction': 'in',
-        'category': 'Sale',
-        'amount_minor': 1250,
-        'currency_code': 'GBP',
-        'reference': 'INV-1',
-        'notes': null,
-      },);
+      expect(
+        jsonDecode(request.body),
+        {
+          'account_id': 'account-1',
+          'direction': 'in',
+          'category': 'Sale',
+          'amount_minor': 1250,
+          'currency_code': 'GBP',
+          'reference': 'INV-1',
+          'notes': null,
+        },
+      );
       return http.Response(jsonEncode({'id': 'remote-tx-1'}), 201);
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
