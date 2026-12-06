@@ -113,6 +113,31 @@ class RemoteOperationsRepository {
   Future<List<Map<String, dynamic>>> sales(String companyId) async =>
       _list(await _api.get('/api/v1/companies/$companyId/sales'));
 
+  Future<Map<String, dynamic>> salesDetail(
+    String companyId, String invoiceId,
+  ) => _api.get('/api/v1/companies/$companyId/sales/$invoiceId');
+
+  Future<Map<String, dynamic>> createSalesReturn(
+    String companyId,
+    String invoiceId, {
+    required String returnNumber,
+    required String reason,
+    required String refundMethod,
+    required String invoiceLineId,
+    required int quantity,
+  }) => _api.post(
+        '/api/v1/companies/$companyId/sales/$invoiceId/returns',
+        idempotencyKey: _uuid.v4(),
+        body: {
+          'return_number': returnNumber,
+          'reason': reason,
+          'refund_method': refundMethod,
+          'lines': [
+            {'invoice_line_id': invoiceLineId, 'quantity': quantity},
+          ],
+        },
+      );
+
   Future<List<Map<String, dynamic>>> purchases(String companyId) async =>
       _list(await _api.get('/api/v1/companies/$companyId/purchases'));
 
