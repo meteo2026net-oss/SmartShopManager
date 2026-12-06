@@ -1,0 +1,244 @@
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
+
+import 'app_database.dart';
+
+/// Durable local write queue. A claimed operation must be sent with its
+/// idempotency key; the server must persist that key before retries are safe.
+class SyncOutboxRepository {
+  SyncOutboxRepository({AppDatabase? database})
+      : _database = database ?? AppDatabase.instance;
+
+  final AppDatabase _database;
+  static const _uuid = Uuid();
+
+  Future<String> enqueue({
+    required String companyId,
+    required String entityType,
+    required String entityId,
+    required String operation,
+    required Map<String, dynamic> payload,
+    String? idempotencyKey,
+  }) async {
+    if (companyId.trim().isEmpty ||
+        entityType.trim().isEmpty ||
+        entityId.trim().isEmpty ||
+        operation.trim().isEmpty) {
+      throw ArgumentError('Company, entity, and operation identifiers are required');
+    }
+    final db = await _database.database;
+    final key = idempotencyKey ?? _uuid.v4();
+    final id = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.insert(
+      'sync_outbox',
+      {
+        'id': id,
+        'company_id': companyId,
+        'entity_type': entityType,
+        'entity_id': entityId,
+        'operation': operation,
+        'payload_json': jsonEncode(payload),
+        'created_at': now,
+        'updated_at': now,
+        'attempt_count': 0,
+        'state': 'pending',
+        'idempotency_key': key,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+    final existing = await db.query(
+      'sync_outbox',
+      columns: ['id'],
+      where: 'idempotency_key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (existing.isEmpty) {
+      throw StateError('Could not persist the queued operation');
+    }
+    return existing.first['id']! as String;
+  }
+
+  /// Atomically claims due work so two workers on this device do not send
+  /// the same queue row concurrently.
+  Future<List<SyncOutboxEntry>> claimPending({
+    int limit = 20,
+    DateTime? now,
+  }) async {
+    if (limit < 1 || limit > 100) {
+      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 100');
+    }
+    final db = await _database.database;
+    final instant = (now ?? DateTime.now().toUtc()).toUtc();
+    final timestamp = instant.toIso8601String();
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'sync_outbox',
+        where: "state IN ('pending', 'retry') AND "
+            "(next_attempt_at IS NULL OR next_attempt_at <= ?)",
+        whereArgs: [timestamp],
+        orderBy: 'created_at ASC',
+        limit: limit,
+      );
+      final claimed = <SyncOutboxEntry>[];
+      for (final row in rows) {
+        final changed = await txn.update(
+          'sync_outbox',
+          {'state': 'sending', 'updated_at': timestamp},
+          where: "id = ? AND state IN ('pending', 'retry')",
+          whereArgs: [row['id']],
+        );
+        if (changed == 1) {
+          claimed.add(SyncOutboxEntry.fromMap({
+            ...row,
+            'state': 'sending',
+          }));
+        }
+      }
+      return claimed;
+    });
+  }
+
+  Future<void> markSynced(String id, {DateTime? now}) async {
+    final timestamp = (now ?? DateTime.now().toUtc()).toUtc().toIso8601String();
+    final db = await _database.database;
+    final changed = await db.update(
+      'sync_outbox',
+      {
+        'state': 'synced',
+        'synced_at': timestamp,
+        'updated_at': timestamp,
+        'last_error': null,
+        'next_attempt_at': null,
+      },
+      where: "id = ? AND state = 'sending'",
+      whereArgs: [id],
+    );
+    if (changed != 1) {
+      throw StateError('Only a claimed operation can be marked as synced');
+    }
+  }
+
+  Future<void> markRetryableFailure(
+    String id,
+    Object error, {
+    DateTime? now,
+    int maxAttempts = 8,
+  }) async {
+    if (maxAttempts < 1) {
+      throw ArgumentError.value(maxAttempts, 'maxAttempts');
+    }
+    final db = await _database.database;
+    final rows = await db.query(
+      'sync_outbox',
+      columns: ['attempt_count', 'state'],
+      where: "id = ? AND state = 'sending'",
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      throw StateError('Only a claimed operation can be failed');
+    }
+    final attempts = (rows.first['attempt_count'] as int) + 1;
+    final dead = attempts >= maxAttempts;
+    final delaySeconds = (1 << (attempts - 1)).clamp(2, 3600);
+    final instant = (now ?? DateTime.now().toUtc()).toUtc();
+    final timestamp = instant.toIso8601String();
+    await db.update(
+      'sync_outbox',
+      {
+        'attempt_count': attempts,
+        'state': dead ? 'dead' : 'retry',
+        'last_error': error.toString().substring(
+          0,
+          error.toString().length.clamp(0, 1000),
+        ),
+        'next_attempt_at': dead
+            ? null
+            : instant.add(Duration(seconds: delaySeconds)).toIso8601String(),
+        'updated_at': timestamp,
+      },
+      where: "id = ? AND state = 'sending'",
+      whereArgs: [id],
+    );
+  }
+
+  /// Requeues claims left behind by a process/device interruption.
+  Future<int> recoverStaleClaims({
+    Duration olderThan = const Duration(minutes: 5),
+    DateTime? now,
+  }) async {
+    final instant = (now ?? DateTime.now().toUtc()).toUtc();
+    final cutoff = instant.subtract(olderThan).toIso8601String();
+    final timestamp = instant.toIso8601String();
+    final db = await _database.database;
+    return db.update(
+      'sync_outbox',
+      {
+        'state': 'retry',
+        'next_attempt_at': timestamp,
+        'last_error': 'Recovered after interrupted sync attempt',
+        'updated_at': timestamp,
+      },
+      where: "state = 'sending' AND updated_at < ?",
+      whereArgs: [cutoff],
+    );
+  }
+
+  Future<int> countPending() async {
+    final db = await _database.database;
+    final result = await db.rawQuery(
+      "SELECT COUNT(*) AS total FROM sync_outbox "
+      "WHERE state IN ('pending', 'retry', 'sending')",
+    );
+    return Sqflite.firstIntValue(result) ?? 0;
+  }
+}
+
+class SyncOutboxEntry {
+  const SyncOutboxEntry({
+    required this.id,
+    required this.companyId,
+    required this.entityType,
+    required this.entityId,
+    required this.operation,
+    required this.payload,
+    required this.idempotencyKey,
+    required this.attemptCount,
+    required this.state,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String companyId;
+  final String entityType;
+  final String entityId;
+  final String operation;
+  final Map<String, dynamic> payload;
+  final String idempotencyKey;
+  final int attemptCount;
+  final String state;
+  final DateTime createdAt;
+
+  factory SyncOutboxEntry.fromMap(Map<String, Object?> row) {
+    final decoded = jsonDecode(row['payload_json']! as String);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Outbox payload must be a JSON object');
+    }
+    return SyncOutboxEntry(
+      id: row['id']! as String,
+      companyId: row['company_id']! as String,
+      entityType: row['entity_type']! as String,
+      entityId: row['entity_id']! as String,
+      operation: row['operation']! as String,
+      payload: decoded,
+      idempotencyKey: row['idempotency_key']! as String,
+      attemptCount: row['attempt_count']! as int,
+      state: row['state']! as String,
+      createdAt: DateTime.parse(row['created_at']! as String),
+    );
+  }
+}
