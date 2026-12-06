@@ -162,14 +162,14 @@ class PurchaseOrdersRepository {
   Future<String> receivePurchaseOrder({
     required String companyId,
     required String purchaseOrderId,
-    required Map<String, int> receivedNowByProduct,
+    required Map<String, int> receivedNowByLine,
     String? note,
     String? receivedBy,
   }) async {
     if (companyId.trim().isEmpty ||
         purchaseOrderId.trim().isEmpty ||
-        receivedNowByProduct.isEmpty ||
-        receivedNowByProduct.values.any((quantity) => quantity <= 0)) {
+        receivedNowByLine.isEmpty ||
+        receivedNowByLine.values.any((quantity) => quantity <= 0)) {
       throw ArgumentError('Company, order, and positive received quantities are required.');
     }
 
@@ -195,15 +195,15 @@ class PurchaseOrdersRepository {
         where: 'purchase_order_id = ?',
         whereArgs: [purchaseOrderId],
       );
-      final linesByProduct = {
-        for (final line in lines) line['product_id'] as String: line,
+      final linesById = {
+        for (final line in lines) line['id'] as String: line,
       };
 
       final receiptLines = <Map<String, dynamic>>[];
-      for (final entry in receivedNowByProduct.entries) {
-        final line = linesByProduct[entry.key];
+      for (final entry in receivedNowByLine.entries) {
+        final line = linesById[entry.key];
         if (line == null) {
-          throw StateError('Received product is not part of this purchase order.');
+          throw StateError('Received order line is not part of this purchase order.');
         }
         final nextReceived =
             (line['quantity_received'] as int) + entry.value;
@@ -227,7 +227,7 @@ class PurchaseOrdersRepository {
           'company_id': companyId,
           'branch_id': order['branch_id'],
           'warehouse_id': order['warehouse_id'],
-          'product_id': entry.key,
+          'product_id': line['product_id'],
           'quantity_delta': entry.value,
           'movement_type': 'purchase_receipt',
           'reference_id': purchaseOrderId,
@@ -235,7 +235,7 @@ class PurchaseOrdersRepository {
           'created_by': _clean(receivedBy),
         });
         receiptLines.add({
-          'orderLineId': line['id'] as String,
+          'orderLineId': entry.key,
           'quantity': entry.value,
         });
       }
