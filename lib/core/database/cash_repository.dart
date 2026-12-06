@@ -160,6 +160,7 @@ class CashRepository {
         'entity_id': id.trim(),
         'operation': 'create',
         'payload_json': jsonEncode({
+          'id': id.trim(),
           'branchId': branchId,
           'accountId': accountId,
           'direction': direction,
