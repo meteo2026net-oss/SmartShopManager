@@ -321,3 +321,87 @@ def test_purchase_creation_preserves_client_ids_and_is_idempotent():
     assert detail.status_code == 200, detail.text
     assert detail.json()["lines"][0]["id"] == line_id
 
+
+def test_sales_return_restocks_reverses_ledger_and_is_idempotent():
+    headers, company_id, branch, warehouse_id, product_id = workspace()
+    receipt = client.post(
+        f"/api/v1/companies/{company_id}/stock/receipts",
+        headers=headers,
+        json={
+            "branch_id": branch["id"],
+            "warehouse_id": warehouse_id,
+            "product_id": product_id,
+            "quantity": 5,
+        },
+    )
+    assert receipt.status_code == 201, receipt.text
+
+    sale = client.post(
+        f"/api/v1/companies/{company_id}/sales",
+        headers=headers,
+        json={
+            "branch_id": branch["id"],
+            "warehouse_id": warehouse_id,
+            "invoice_number": f"RETURN-SALE-{uuid4().hex[:8]}",
+            "lines": [{
+                "product_id": product_id,
+                "quantity": 2,
+                "unit_price_minor": 1000,
+            }],
+            "initial_payment_minor": 2000,
+            "payment_method": "cash",
+        },
+    )
+    assert sale.status_code == 201, sale.text
+    invoice_id = sale.json()["id"]
+    with SessionLocal() as db:
+        invoice_line = db.query(SalesInvoiceLine).filter_by(
+            invoice_id=UUID(invoice_id)
+        ).one()
+        invoice_line_id = str(invoice_line.id)
+        assert invoice_line.unit_cost_minor == 400
+
+    url = f"/api/v1/companies/{company_id}/sales/{invoice_id}/returns"
+    payload = {
+        "return_number": f"RET-{uuid4().hex[:8]}",
+        "reason": "Customer returned one unopened item",
+        "refund_method": "cash",
+        "lines": [{"invoice_line_id": invoice_line_id, "quantity": 1}],
+    }
+    key_headers = {**headers, "Idempotency-Key": f"return-{uuid4().hex}"}
+    returned = client.post(url, headers=key_headers, json=payload)
+    replay = client.post(url, headers=key_headers, json=payload)
+    assert returned.status_code == 201, returned.text
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == returned.json()
+    assert returned.json()["total_minor"] == 1000
+    assert returned.json()["refunded_minor"] == 1000
+    assert returned.json()["invoice_total_minor"] == 1000
+    assert returned.json()["invoice_paid_minor"] == 1000
+    assert returned.json()["invoice_status"] == "paid"
+
+    over_return = client.post(
+        url,
+        headers={**headers, "Idempotency-Key": f"over-return-{uuid4().hex}"},
+        json={**payload, "return_number": f"RET-OVER-{uuid4().hex[:8]}",
+              "lines": [{"invoice_line_id": invoice_line_id, "quantity": 2}]},
+    )
+    assert over_return.status_code == 409
+
+    listed = client.get(url, headers=headers)
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+
+    stock = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers)
+    row = next(
+        item for item in stock.json()
+        if item["product_id"] == product_id and item["warehouse_id"] == warehouse_id
+    )
+    assert row["quantity"] == 4
+
+    trial = client.get(
+        f"/api/v1/companies/{company_id}/accounting/trial-balance",
+        headers=headers,
+    )
+    assert trial.status_code == 200, trial.text
+    assert trial.json()["is_balanced"] is True
