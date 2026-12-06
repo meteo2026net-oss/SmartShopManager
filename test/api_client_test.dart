@@ -88,4 +88,24 @@ void main() {
     client.close();
   });
 
+  test('ApiClient forwards a stable idempotency key on POST retries', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.headers['idempotency-key'], 'operation-123');
+      expect(jsonDecode(request.body), {'quantity': 2});
+      return http.Response(jsonEncode({'accepted': true}), 201);
+    });
+    final client = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: mock,
+    );
+    final result = await client.post(
+      '/api/v1/companies/company-1/stock/adjustments',
+      body: {'quantity': 2},
+      idempotencyKey: 'operation-123',
+    );
+    expect(result['accepted'], isTrue);
+    client.close();
+  });
+
 }
