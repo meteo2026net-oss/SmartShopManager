@@ -71,7 +71,7 @@ class RemoteOperationsRepository {
     required String reason,
     String? idempotencyKey,
   }) => _api.post('/api/v1/companies/$companyId/stock/adjustments',
-      idempotencyKey: idempotencyKey, body: {
+      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
         'branch_id': branchId,
         'warehouse_id': warehouseId,
         'product_id': productId,
