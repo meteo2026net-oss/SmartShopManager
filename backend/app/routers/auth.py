@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -12,6 +13,11 @@ from ..security import create_access_token, hash_password, verify_password
 from ..session_models import UserTokenVersion
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
@@ -61,3 +67,23 @@ def revoke_sessions(
     else:
         version_state.token_version += 1
     db.commit()
+
+
+@router.post("/password/change", response_model=TokenResponse)
+def change_password(
+    payload: PasswordChangeRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    user.password_hash = hash_password(payload.new_password)
+    version_state = db.get(UserTokenVersion, user.id)
+    if version_state is None:
+        version_state = UserTokenVersion(user_id=user.id, token_version=1)
+        db.add(version_state)
+    else:
+        version_state.token_version += 1
+    db.commit()
+    token, expires_in = create_access_token(user.id, version_state.token_version)
+    return TokenResponse(access_token=token, expires_in=expires_in)
