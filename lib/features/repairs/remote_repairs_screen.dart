@@ -1,5 +1,7 @@
 // ignore_for_file: require_trailing_commas, prefer_interpolation_to_compose_strings
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import 'remote_repairs_repository.dart';
@@ -82,7 +84,7 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ui.TextDirection.rtl,
           child: AlertDialog(
             title: const Text('تسجيل جهاز للصيانة'),
             content: SizedBox(
@@ -194,7 +196,7 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
 
   @override
   Widget build(BuildContext context) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: ui.TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('طلبات الصيانة'),
