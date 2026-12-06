@@ -73,3 +73,28 @@ def test_product_and_stock_receipt_flow():
     balances = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers)
     assert balances.status_code == 200
     assert balances.json()[0]["quantity"] == 7
+
+def test_repair_status_transitions_reject_invalid_shortcuts():
+    token, company_id = register(f"{uuid4()}@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    branch = client.get(f"/api/v1/companies/{company_id}/branches", headers=headers).json()[0]
+    created = client.post(f"/api/v1/companies/{company_id}/repairs", headers=headers, json={
+        "intake_branch_id": branch["id"],
+        "ticket_number": f"R-{uuid4().hex[:8]}",
+        "customer_name": "Test Customer",
+        "device_description": "Mobile phone",
+        "reported_issue": "Does not charge",
+    })
+    assert created.status_code == 201, created.text
+    repair_id = created.json()["id"]
+    shortcut = client.post(
+        f"/api/v1/companies/{company_id}/repairs/{repair_id}/status",
+        headers=headers, json={"status": "delivered"},
+    )
+    assert shortcut.status_code == 409
+    diagnosing = client.post(
+        f"/api/v1/companies/{company_id}/repairs/{repair_id}/status",
+        headers=headers, json={"status": "diagnosing"},
+    )
+    assert diagnosing.status_code == 200
+    assert diagnosing.json()["status"] == "diagnosing"
