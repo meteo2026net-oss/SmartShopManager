@@ -248,3 +248,53 @@ def test_remote_catalog_and_purchase_detail_endpoints():
         headers=headers,
     )
     assert missing.status_code == 404
+
+def test_purchase_creation_preserves_client_ids_and_is_idempotent():
+    headers, company_id, branch, warehouse_id, product_id = workspace()
+    purchase_id = str(uuid4())
+    line_id = str(uuid4())
+    key = f"offline-purchase-{uuid4().hex}"
+    payload = {
+        "id": purchase_id,
+        "branch_id": branch["id"],
+        "warehouse_id": warehouse_id,
+        "order_number": f"OFFLINE-{uuid4().hex[:8]}",
+        "supplier_name": "Offline Supplier",
+        "lines": [{
+            "id": line_id,
+            "product_id": product_id,
+            "quantity": 4,
+            "unit_cost_minor": 275,
+        }],
+    }
+    created = client.post(
+        f"/api/v1/companies/{company_id}/purchases",
+        headers={**headers, "Idempotency-Key": key},
+        json=payload,
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["id"] == purchase_id
+
+    replay = client.post(
+        f"/api/v1/companies/{company_id}/purchases",
+        headers={**headers, "Idempotency-Key": key},
+        json=payload,
+    )
+    assert replay.status_code == 201
+    assert replay.json() == created.json()
+
+    changed = {**payload, "supplier_name": "Changed Supplier"}
+    conflict = client.post(
+        f"/api/v1/companies/{company_id}/purchases",
+        headers={**headers, "Idempotency-Key": key},
+        json=changed,
+    )
+    assert conflict.status_code == 409
+
+    detail = client.get(
+        f"/api/v1/companies/{company_id}/purchases/{purchase_id}",
+        headers=headers,
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["lines"][0]["id"] == line_id
+
