@@ -188,3 +188,53 @@ class CashTransaction(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(100))
     notes: Mapped[str | None] = mapped_column(String(1000))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PurchaseOrder(Base):
+    __tablename__ = "purchase_orders"
+    __table_args__ = (
+        UniqueConstraint("company_id", "order_number", name="uq_purchase_company_order"),
+        UniqueConstraint("company_id", "id", name="uq_purchase_company_id"),
+        ForeignKeyConstraint(["company_id", "supplier_id"], ["contacts.company_id", "contacts.id"]),
+        ForeignKeyConstraint(["company_id", "warehouse_id"], ["warehouses.company_id", "warehouses.id"]),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    order_number: Mapped[str] = mapped_column(String(64), nullable=False)
+    supplier_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="ordered", nullable=False)
+    subtotal_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    notes: Mapped[str | None] = mapped_column(String(2000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PurchaseLine(Base):
+    __tablename__ = "purchase_lines"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "purchase_order_id"], ["purchase_orders.company_id", "purchase_orders.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["company_id", "product_id"], ["products.company_id", "products.id"]),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    product_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    description: Mapped[str] = mapped_column(String(180), nullable=False)
+    quantity_ordered_milli: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity_received_milli: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    unit_cost_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    line_total_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class PurchaseReceipt(Base):
+    __tablename__ = "purchase_receipts"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "purchase_order_id"], ["purchase_orders.company_id", "purchase_orders.id"]),
+        UniqueConstraint("company_id", "idempotency_key", name="uq_purchase_receipt_idempotency"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
