@@ -177,3 +177,86 @@ def test_owner_can_create_additional_warehouse_for_company_branch():
     )
     assert listed.status_code == 200
     assert {row["code"] for row in listed.json()} >= {"MAIN-WH", "SECONDARY"}
+
+
+def test_stock_adjustments_and_warehouse_transfers_preserve_balances():
+    token, company_id = register(f"{uuid4()}@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    branch = client.get(
+        f"/api/v1/companies/{company_id}/branches", headers=headers
+    ).json()[0]
+    product = client.post(
+        f"/api/v1/companies/{company_id}/products",
+        headers=headers,
+        json={"sku": "MOVE-001", "name": "Movable item", "unit_price_minor": 900, "cost_price_minor": 400},
+    )
+    assert product.status_code == 201, product.text
+    product_id = product.json()["id"]
+
+    from app.database import SessionLocal
+    from app.models import Warehouse
+    with SessionLocal() as db:
+        main = db.query(Warehouse).filter_by(
+            company_id=UUID(company_id), branch_id=UUID(branch["id"])
+        ).one()
+        main_id = str(main.id)
+
+    second = client.post(
+        f"/api/v1/companies/{company_id}/warehouses",
+        headers=headers,
+        json={"branch_id": branch["id"], "name": "Second store", "code": "SECOND"},
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+
+    receipt = client.post(
+        f"/api/v1/companies/{company_id}/stock/receipts",
+        headers=headers,
+        json={"branch_id": branch["id"], "warehouse_id": main_id, "product_id": product_id, "quantity": 8},
+    )
+    assert receipt.status_code == 201, receipt.text
+
+    adjustment = client.post(
+        f"/api/v1/companies/{company_id}/stock/adjustments",
+        headers=headers,
+        json={"branch_id": branch["id"], "warehouse_id": main_id, "product_id": product_id,
+              "quantity_delta": 2, "reason": "Count correction"},
+    )
+    assert adjustment.status_code == 201, adjustment.text
+    reduction = client.post(
+        f"/api/v1/companies/{company_id}/stock/adjustments",
+        headers=headers,
+        json={"branch_id": branch["id"], "warehouse_id": main_id, "product_id": product_id,
+              "quantity_delta": -1, "reason": "Damaged goods"},
+    )
+    assert reduction.status_code == 201, reduction.text
+
+    rejected = client.post(
+        f"/api/v1/companies/{company_id}/stock/adjustments",
+        headers=headers,
+        json={"branch_id": branch["id"], "warehouse_id": main_id, "product_id": product_id,
+              "quantity_delta": -100, "reason": "Invalid reduction"},
+    )
+    assert rejected.status_code == 409
+
+    transfer = client.post(
+        f"/api/v1/companies/{company_id}/stock/transfers",
+        headers=headers,
+        json={"branch_id": branch["id"], "source_warehouse_id": main_id,
+              "destination_warehouse_id": second_id, "product_id": product_id, "quantity": 3},
+    )
+    assert transfer.status_code == 201, transfer.text
+    balances = client.get(
+        f"/api/v1/companies/{company_id}/stock", headers=headers
+    ).json()
+    quantities = {row["warehouse_id"]: row["quantity"] for row in balances}
+    assert quantities[main_id] == 6
+    assert quantities[second_id] == 3
+
+    insufficient = client.post(
+        f"/api/v1/companies/{company_id}/stock/transfers",
+        headers=headers,
+        json={"branch_id": branch["id"], "source_warehouse_id": main_id,
+              "destination_warehouse_id": second_id, "product_id": product_id, "quantity": 99},
+    )
+    assert insufficient.status_code == 409
