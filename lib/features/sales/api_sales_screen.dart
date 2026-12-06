@@ -248,6 +248,9 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
       try {
         final qty = (double.parse(quantity.text.replaceAll(',', '.')) * 1000).round();
         final refundMinor = int.parse(refund.text);
+        if (refundMinor > 0 && cashAccountId == null) {
+          throw StateError('أنشئ حساباً نقدياً قبل تسجيل رد المبلغ');
+        }
         await widget.api.post('/api/v1/sales/${sale['id']}/returns', companyId: widget.companyId, body: {
           'return_number': number.text.trim(),
           'warehouse_id': warehouseId,
