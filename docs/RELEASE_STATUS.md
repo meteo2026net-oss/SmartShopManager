@@ -1,6 +1,6 @@
 # حالة الإصدار والتحقق
 
-آخر لقطة تحقق: 2026-12-06
+آخر لقطة تحقق: 2026-12-07
 
 ## أحدث بناء Android Release متحقق منه
 - الفرع: `feat/central-api-foundation`
@@ -20,6 +20,17 @@
 - Flutter CI: ناجح؛ التحليل والاختبارات وبناء Android Release ورفع Artifact نجحت.
 - التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47645814814
 - Artifact لهذا التشغيل: `smartshopmanager-android-release`, ID `15985734484`, الحجم 24,443,378 bytes.
+
+## أحدث تحقق Flutter بعد تحديث التوثيق
+
+- الالتزام المبني: `314bd06976be164cf1dfc2ed857a407e770962fd`
+- Flutter CI: ناجح بالكامل؛ تحليل Flutter والاختبارات وتوليد Android وبناء Release ورفع Artifact.
+- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47711791056
+- Artifact: `smartshopmanager-android-release`
+- Artifact ID: `16013517756`
+- الحجم: 24,445,775 bytes
+- SHA-256: `6d43f4417e0b332794b32f1dc066d25779921db2f48a475167d64a85788bb914`
+- صلاحية Artifact حسب GitHub: حتى 2027-03-06.
 
 ## حدود الإصدار
 هذه ملفات بناء Release متحققة آلياً، وليست إصداراً إنتاجياً نهائياً. لم يتم التحقق من تثبيت APK على أجهزة فعلية أو توقيع متجر نهائي أو نشر Backend إنتاجي. ما زالت المزامنة ثنائية الاتجاه وحل التعارضات، وتغطية بعض عمليات المخزون والمرتجعات، والتسويات والإقفال المحاسبي، واستكمال ضوابط التشغيل والنشر مطلوبة.
