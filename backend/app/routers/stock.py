@@ -324,23 +324,71 @@ def transfer_stock(
 
 
 @router.post("/companies/{company_id}/stock/receipts", status_code=status.HTTP_201_CREATED)
-def receive_stock(company_id: uuid.UUID, payload: StockReceipt, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def receive_stock(
+    company_id: uuid.UUID,
+    payload: StockReceipt,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
-    branch = db.scalar(select(Branch).where(Branch.id == payload.branch_id, Branch.company_id == company_id, Branch.is_active.is_(True)))
+    endpoint = f"POST:/companies/{company_id}/stock/receipts"
+    request_hash = _request_hash(payload) if idempotency_key else None
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        replay = _existing_idempotency(db, company_id, user.id, endpoint, idempotency_key, request_hash)
+        if replay is not None:
+            return replay
+
+    branch = db.scalar(select(Branch).where(
+        Branch.id == payload.branch_id,
+        Branch.company_id == company_id,
+        Branch.is_active.is_(True),
+    ))
     warehouse = db.scalar(select(Warehouse).where(
         Warehouse.id == payload.warehouse_id,
         Warehouse.company_id == company_id,
         Warehouse.branch_id == payload.branch_id,
     ))
-    product = db.scalar(select(Product).where(Product.id == payload.product_id, Product.company_id == company_id, Product.is_active.is_(True)))
+    product = db.scalar(select(Product).where(
+        Product.id == payload.product_id,
+        Product.company_id == company_id,
+        Product.is_active.is_(True),
+    ).with_for_update())
     if branch is None or warehouse is None or product is None:
-        raise HTTPException(status_code=404, detail="Branch, warehouse or product not found in this company")
+        raise HTTPException(status_code=404, detail="Branch, warehouse or product not found")
+
     movement = StockMovement(
-        company_id=company_id, branch_id=branch.id, warehouse_id=warehouse.id,
-        product_id=product.id, quantity_delta=payload.quantity, movement_type="receipt",
-        reference_id=payload.reference, created_by=user.id,
+        company_id=company_id,
+        branch_id=branch.id,
+        warehouse_id=warehouse.id,
+        product_id=product.id,
+        quantity_delta=payload.quantity,
+        movement_type="receipt",
+        reference_id=payload.reference,
+        created_by=user.id,
     )
     db.add(movement)
-    db.commit()
-    db.refresh(movement)
-    return {"movement_id": movement.id, "quantity_added": payload.quantity}
+    db.flush()
+    response = {"movement_id": str(movement.id), "quantity_added": payload.quantity}
+    if idempotency_key is not None:
+        db.add(IdempotencyRecord(
+            company_id=company_id,
+            user_id=user.id,
+            endpoint=endpoint,
+            key=idempotency_key,
+            request_hash=request_hash,
+            response_json=response,
+        ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key is not None:
+            replay = _existing_idempotency(db, company_id, user.id, endpoint, idempotency_key, request_hash)
+            if replay is not None:
+                return replay
+        raise HTTPException(status_code=409, detail="Stock receipt conflicts with an existing operation") from None
+    return response
