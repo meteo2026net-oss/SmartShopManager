@@ -3,7 +3,7 @@ import json
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -26,6 +26,18 @@ class CashAccountCreate(BaseModel):
     currency_code: str = Field(min_length=3, max_length=3, pattern="^[A-Za-z]{3}$")
     opening_balance_minor: int = Field(default=0, ge=0, le=100000000000)
 
+    @field_validator("name", "currency_code", mode="before")
+    @classmethod
+    def normalize_required_text(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+        return value
+
+    @field_validator("currency_code")
+    @classmethod
+    def uppercase_currency(cls, value):
+        return value.upper()
+
 
 class CashTransactionCreate(BaseModel):
     id: uuid.UUID | None = None
@@ -36,6 +48,26 @@ class CashTransactionCreate(BaseModel):
     currency_code: str = Field(min_length=3, max_length=3, pattern="^[A-Za-z]{3}$")
     reference: str | None = Field(default=None, max_length=120)
     notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("category", "currency_code", mode="before")
+    @classmethod
+    def normalize_required_text(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+        return value
+
+    @field_validator("reference", "notes", mode="before")
+    @classmethod
+    def normalize_optional_text(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+    @field_validator("currency_code")
+    @classmethod
+    def uppercase_currency(cls, value):
+        return value.upper()
 
 
 def _balance_query(company_id: uuid.UUID):
