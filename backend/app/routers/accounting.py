@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,6 +19,13 @@ class LedgerAccountCreate(BaseModel):
     code: str = Field(min_length=1, max_length=24, pattern="^[A-Za-z0-9._-]+$")
     name: str = Field(min_length=2, max_length=160)
     account_type: str = Field(pattern="^(asset|liability|equity|revenue|expense)$")
+
+    @field_validator("code", "name", mode="before")
+    @classmethod
+    def trim_required_text(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+        return value
 
 
 class JournalLineInput(BaseModel):
@@ -38,12 +45,27 @@ class JournalReverseInput(BaseModel):
     reversal_entry_number: str = Field(min_length=1, max_length=80)
     reason: str = Field(min_length=3, max_length=500)
 
+    @field_validator("reversal_entry_number", "reason", mode="before")
+    @classmethod
+    def trim_required_text(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+        return value
+
 
 class JournalEntryCreate(BaseModel):
     entry_number: str = Field(min_length=1, max_length=80)
     description: str = Field(min_length=2, max_length=500)
     reference: str | None = Field(default=None, max_length=120)
     lines: list[JournalLineInput] = Field(min_length=2, max_length=100)
+
+    @field_validator("entry_number", "description", "reference", mode="before")
+    @classmethod
+    def trim_text(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
 
     @model_validator(mode="after")
     def balanced_entry(self):
