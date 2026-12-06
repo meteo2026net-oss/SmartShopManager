@@ -186,6 +186,54 @@ void main() {
     api.close();
   },);
 
+  test('purchase order sender preserves local order and line IDs', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/purchases');
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'id': 'local-purchase-1',
+        'branch_id': 'branch-1',
+        'warehouse_id': 'warehouse-1',
+        'order_number': 'PO-LOCAL-1',
+        'supplier_name': 'Supplier One',
+        'lines': [
+          {
+            'id': 'local-purchase-line-1',
+            'product_id': 'local-product-1',
+            'quantity': 3,
+            'unit_cost_minor': 450,
+          },
+        ],
+      });
+      return http.Response(jsonEncode({'id': 'local-purchase-1'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final sender = CashOutboxSender(api);
+    final result = await sender(
+      entry(
+        entityType: 'purchase_order_create',
+        payload: {
+          'id': 'local-purchase-1',
+          'branchId': 'branch-1',
+          'warehouseId': 'warehouse-1',
+          'orderNumber': 'PO-LOCAL-1',
+          'supplierName': 'Supplier One',
+          'lines': [
+            {
+              'id': 'local-purchase-line-1',
+              'productId': 'local-product-1',
+              'quantity': 3,
+              'unitCostMinor': 450,
+            },
+          ],
+        },
+      ),
+    );
+    expect(result['id'], 'local-purchase-1');
+    api.close();
+  });
+
   test('unsupported local entities fail explicitly instead of false sync', () async {
     final api = ApiClient(baseUrl: 'https://api.example.test');
     final sender = CashOutboxSender(api);
