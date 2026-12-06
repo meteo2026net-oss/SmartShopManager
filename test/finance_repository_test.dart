@@ -137,4 +137,41 @@ void main() {
     api.close();
   });
 
+  test('FinanceRepository serves cached cash transactions while offline', () async {
+    String? cacheKey;
+    Object? cachePayload;
+    final liveApi = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => http.Response(
+        jsonEncode({'items': [{'id': 'tx-1', 'amount_minor': 2400}]}),
+        200,
+      )),
+    );
+    final liveRepository = FinanceRepository(
+      liveApi,
+      cacheWriter: (companyId, key, payload) async {
+        cacheKey = key;
+        cachePayload = payload;
+      },
+    );
+
+    final live = await liveRepository.transactions('company-1');
+    expect(live.single['id'], 'tx-1');
+    liveApi.close();
+
+    final offlineApi = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => throw Exception('offline')),
+    );
+    final offlineRepository = FinanceRepository(
+      offlineApi,
+      cacheReader: (key) async => key == cacheKey ? cachePayload : null,
+    );
+
+    final cached = await offlineRepository.transactions('company-1');
+
+    expect(cached.single['amount_minor'], 2400);
+    offlineApi.close();
+  });
+
 }
