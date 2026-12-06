@@ -5,7 +5,7 @@ class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
-  static const int schemaVersion = 8;
+  static const int schemaVersion = 9;
   Database? _database;
 
   Future<Database> get database async {
@@ -30,6 +30,7 @@ class AppDatabase {
         if (oldVersion < 6) await _upgradeSyncOutbox(db);
         if (oldVersion < 7) await _createSyncOutboxDefaultsTrigger(db);
         if (oldVersion < 8) await _createExpenseSchema(db);
+        if (oldVersion < 9) await _createApiResponseCacheSchema(db);
       },
     );
     _database = db;
@@ -223,6 +224,19 @@ class AppDatabase {
       await db.execute(statement);
     }
   }
+
+  Future<void> _createApiResponseCacheSchema(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE api_response_cache (
+        cache_key TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        fetched_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('CREATE INDEX idx_api_response_cache_company ON api_response_cache(company_id)');
+  }
+
   Future<void> _upgradeSyncOutbox(DatabaseExecutor db) async {
     await db.execute("ALTER TABLE sync_outbox ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'");
     await db.execute('ALTER TABLE sync_outbox ADD COLUMN idempotency_key TEXT');
@@ -389,6 +403,13 @@ class AppDatabase {
       ..._purchaseStatements,
       ..._financeStatements,
       ..._expenseStatements,
+      '''CREATE TABLE api_response_cache (
+        cache_key TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        fetched_at TEXT NOT NULL
+      )''',
+      'CREATE INDEX idx_api_response_cache_company ON api_response_cache(company_id)',
       'CREATE INDEX idx_products_company ON products(company_id, is_active)',
       'CREATE INDEX idx_stock_product_warehouse ON stock_movements(product_id, warehouse_id)',
       'CREATE INDEX idx_sales_branch_date ON sales(branch_id, created_at)',

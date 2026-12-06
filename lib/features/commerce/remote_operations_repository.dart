@@ -1,6 +1,9 @@
 // ignore_for_file: require_trailing_commas
 
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:smart_shop_manager/core/database/app_database.dart';
 
 import 'package:uuid/uuid.dart';
 import 'package:smart_shop_manager/core/database/sync_outbox_repository.dart';
@@ -19,20 +22,15 @@ class RemoteOperationsRepository {
   final Future<void> Function()? _syncNow;
   static const _uuid = Uuid();
 
-  Future<List<Map<String, dynamic>>> branches(String companyId) async =>
-      _list(await _api.get('/api/v1/companies/$companyId/branches'));
+  Future<List<Map<String, dynamic>>> branches(String companyId) => _cachedList(companyId, '/api/v1/companies/$companyId/branches');
 
   Future<List<Map<String, dynamic>>> warehouses(
     String companyId, String branchId,
-  ) async => _list(await _api.get(
-        '/api/v1/companies/$companyId/warehouses?branch_id=$branchId',
-      ));
+  ) => _cachedList(companyId, '/api/v1/companies/$companyId/warehouses?branch_id=$branchId');
 
-  Future<List<Map<String, dynamic>>> products(String companyId) async =>
-      _list(await _api.get('/api/v1/companies/$companyId/products'));
+  Future<List<Map<String, dynamic>>> products(String companyId) => _cachedList(companyId, '/api/v1/companies/$companyId/products');
 
-  Future<List<Map<String, dynamic>>> allWarehouses(String companyId) async =>
-      _list(await _api.get('/api/v1/companies/$companyId/warehouses'));
+  Future<List<Map<String, dynamic>>> allWarehouses(String companyId) => _cachedList(companyId, '/api/v1/companies/$companyId/warehouses');
 
 
 
@@ -58,8 +56,7 @@ class RemoteOperationsRepository {
         'code': code,
       });
 
-  Future<List<Map<String, dynamic>>> stock(String companyId) async =>
-      _list(await _api.get('/api/v1/companies/$companyId/stock'));
+  Future<List<Map<String, dynamic>>> stock(String companyId) => _cachedList(companyId, '/api/v1/companies/$companyId/stock');
 
 
   Future<Map<String, dynamic>> adjustStock(
@@ -140,17 +137,14 @@ class RemoteOperationsRepository {
     final query = <String>['limit=100'];
     if (warehouseId != null) query.add('warehouse_id=$warehouseId');
     if (productId != null) query.add('product_id=$productId');
-    return _list(await _api.get(
-      '/api/v1/companies/$companyId/stock/movements?${query.join('&')}',
-    ));
+    return _cachedList(companyId, '/api/v1/companies/$companyId/stock/movements?${query.join('&')}');
   }
 
-  Future<List<Map<String, dynamic>>> sales(String companyId) async =>
-      _list(await _api.get('/api/v1/companies/$companyId/sales'));
+  Future<List<Map<String, dynamic>>> sales(String companyId) => _cachedList(companyId, '/api/v1/companies/$companyId/sales');
 
   Future<Map<String, dynamic>> salesDetail(
     String companyId, String invoiceId,
-  ) => _api.get('/api/v1/companies/$companyId/sales/$invoiceId');
+  ) => _cachedMap(companyId, '/api/v1/companies/$companyId/sales/$invoiceId');
 
   /// Persists a return locally before network delivery. The stable operation
   /// UUID is reused as the server idempotency key on every retry.
@@ -190,12 +184,11 @@ class RemoteOperationsRepository {
     return operationId;
   }
 
-  Future<List<Map<String, dynamic>>> purchases(String companyId) async =>
-      _list(await _api.get('/api/v1/companies/$companyId/purchases'));
+  Future<List<Map<String, dynamic>>> purchases(String companyId) => _cachedList(companyId, '/api/v1/companies/$companyId/purchases');
 
   Future<Map<String, dynamic>> purchaseDetail(
     String companyId, String orderId,
-  ) => _api.get('/api/v1/companies/$companyId/purchases/$orderId');
+  ) => _cachedMap(companyId, '/api/v1/companies/$companyId/purchases/$orderId');
 
 
   /// Persists a payment locally before attempting network delivery.
@@ -450,6 +443,53 @@ class RemoteOperationsRepository {
           ],
         },
       );
+
+  /// Refreshes a company-scoped snapshot from the API; on network failure,
+  /// returns the last successful snapshot for offline read-only access.
+  Future<List<Map<String, dynamic>>> _cachedList(String companyId, String path) async {
+    final key = '$companyId|$path';
+    try {
+      final result = _list(await _api.get(path));
+      await _storeCache(companyId, key, result);
+      return result;
+    } catch (_) {
+      final cached = await _readCache(key);
+      if (cached is! List) rethrow;
+      return cached.whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item)).toList(growable: false);
+    }
+  }
+
+  Future<Map<String, dynamic>> _cachedMap(String companyId, String path) async {
+    final key = '$companyId|$path';
+    try {
+      final result = await _api.get(path);
+      await _storeCache(companyId, key, result);
+      return result;
+    } catch (_) {
+      final cached = await _readCache(key);
+      if (cached is Map) return Map<String, dynamic>.from(cached);
+      rethrow;
+    }
+  }
+
+  Future<void> _storeCache(String companyId, String key, Object payload) async {
+    final db = await AppDatabase.instance.database;
+    await db.insert('api_response_cache', {
+      'cache_key': key,
+      'company_id': companyId,
+      'payload_json': jsonEncode(payload),
+      'fetched_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<Object?> _readCache(String key) async {
+    final db = await AppDatabase.instance.database;
+    final rows = await db.query('api_response_cache',
+      columns: ['payload_json'], where: 'cache_key = ?', whereArgs: [key], limit: 1);
+    if (rows.isEmpty) return null;
+    return jsonDecode(rows.first['payload_json']! as String) as Object;
+  }
 
   List<Map<String, dynamic>> _list(Map<String, dynamic> response) {
     final value = response['items'];
