@@ -301,6 +301,9 @@ class SyncOutboxWorker {
   final int maxAttempts;
 
   Future<SyncBatchResult> runBatch({int limit = 20}) async {
+    // Recover work abandoned by a previous process before claiming a new batch.
+    // Reuse each row's original idempotency key when it is sent again.
+    await _repository.recoverStaleClaims();
     final entries = await _repository.claimPending(limit: limit);
     var synced = 0;
     var retryScheduled = 0;
