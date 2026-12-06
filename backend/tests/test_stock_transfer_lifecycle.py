@@ -84,6 +84,21 @@ def test_cross_branch_transfer_requires_approval_and_supports_partial_receipts()
     assert replay.status_code == 201
     assert replay.json() == created.json()
 
+    returned_to_draft = client.post(
+        f"{create_url}/{transfer_id}/status",
+        headers={**headers, "Idempotency-Key": "transfer-return-draft"},
+        json={"status": "draft", "note": "Needs correction"},
+    )
+    assert returned_to_draft.status_code == 200
+    assert returned_to_draft.json()["status"] == "draft"
+    resubmitted = client.post(
+        f"{create_url}/{transfer_id}/status",
+        headers={**headers, "Idempotency-Key": "transfer-resubmit"},
+        json={"status": "pending_approval", "note": "Corrected"},
+    )
+    assert resubmitted.status_code == 200
+    assert resubmitted.json()["status"] == "pending_approval"
+
     shortcut = client.post(
         f"{create_url}/{transfer_id}/status",
         headers={**headers, "Idempotency-Key": "transfer-dispatch-too-early"},
@@ -130,7 +145,7 @@ def test_cross_branch_transfer_requires_approval_and_supports_partial_receipts()
     assert detail.status_code == 200, detail.text
     assert detail.json()["lines"][0]["quantity_received"] == 5
     assert [event["next_status"] for event in detail.json()["events"]] == [
-        "pending_approval", "approved", "dispatched",
+        "pending_approval", "draft", "pending_approval", "approved", "dispatched",
         "partially_received", "received",
     ]
     balances = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers).json()
