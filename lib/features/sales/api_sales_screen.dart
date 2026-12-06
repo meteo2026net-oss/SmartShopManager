@@ -139,13 +139,27 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
           body: FutureBuilder<List<dynamic>>(
             future: _sales,
             builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-              if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Text('تعذر تحميل الفواتير'),
-                TextButton(onPressed: _refresh, child: const Text('إعادة المحاولة')),
-              ]));
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('تعذر تحميل الفواتير'),
+                      TextButton(
+                        onPressed: _refresh,
+                        child: const Text('إعادة المحاولة'),
+                      ),
+                    ],
+                  ),
+                );
+              }
               final rows = snapshot.data ?? const [];
-              if (rows.isEmpty) return const Center(child: Text('لا توجد فواتير بعد'));
+              if (rows.isEmpty) {
+                return const Center(child: Text('لا توجد فواتير بعد'));
+              }
               return RefreshIndicator(
                 onRefresh: () async { final next = _loadSales(); setState(() => _sales = next); await next; },
                 child: ListView.separated(
