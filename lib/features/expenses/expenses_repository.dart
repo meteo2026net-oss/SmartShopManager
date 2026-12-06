@@ -40,5 +40,6 @@ class ExpensesRepository {
         amountMinor: amountMinor,
         paymentMethod: paymentMethod,
         branchId: branchId,
+        idempotencyKey: idempotencyKey,
       );
 }
