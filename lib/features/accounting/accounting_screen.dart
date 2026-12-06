@@ -146,8 +146,22 @@ class _AccountingScreenState extends State<AccountingScreen> {
                       title: Text(entry['entry_number'].toString() +
                           ' · ' +
                           entry['description'].toString()),
-                      subtitle: Text(_money(entry['total_debit_minor'])),
-                      trailing: const Icon(Icons.verified_outlined),
+                      subtitle: Text(
+                        _money(entry['total_debit_minor']) +
+                            (entry['reversal_of_id'] != null
+                                ? ' · قيد عكسي'
+                                : entry['is_reversed'] == true
+                                    ? ' · تم عكسه'
+                                    : ' · مرحّل'),
+                      ),
+                      trailing: entry['reversal_of_id'] == null &&
+                              entry['is_reversed'] != true
+                          ? IconButton(
+                              tooltip: 'عكس القيد',
+                              icon: const Icon(Icons.undo),
+                              onPressed: () => _showReverseDialog(entry),
+                            )
+                          : const Icon(Icons.verified_outlined),
                     ),
                 ],
               );
@@ -263,6 +277,74 @@ class _AccountingScreenState extends State<AccountingScreen> {
     number.dispose();
     description.dispose();
     amount.dispose();
+  }
+
+
+  Future<void> _showReverseDialog(Map<String, dynamic> entry) async {
+    final reason = TextEditingController();
+    final reversalNumber = 'REV-' + DateTime.now().millisecondsSinceEpoch.toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: widgets.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('عكس القيد المحاسبي'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('سيُنشأ قيد عكسي مستقل للقيد ${entry['entry_number']}، ولن يتم حذف القيد الأصلي.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reason,
+                maxLength: 500,
+                decoration: const InputDecoration(
+                  labelText: 'سبب العكس',
+                  hintText: 'اكتب سبباً واضحاً لا يقل عن 3 أحرف',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (reason.text.trim().length >= 3) {
+                  Navigator.pop(dialogContext, true);
+                }
+              },
+              child: const Text('إنشاء القيد العكسي'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == true && mounted) {
+      try {
+        await widget.repository.reverseJournalEntry(
+          widget.companyId,
+          entryId: entry['id'].toString(),
+          reversalEntryNumber: reversalNumber,
+          reason: reason.text,
+        );
+        if (mounted) {
+          _refresh();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تم إنشاء القيد العكسي مع الحفاظ على القيد الأصلي')),
+          );
+        }
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('تعذر عكس القيد: ' + error.toString())),
+          );
+        }
+      }
+    }
+    reason.dispose();
   }
 
   Widget _totalRow(String label, String value) => Padding(
