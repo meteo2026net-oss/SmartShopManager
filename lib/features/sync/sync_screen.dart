@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use, require_trailing_commas, prefer_const_constructors
+
 import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
