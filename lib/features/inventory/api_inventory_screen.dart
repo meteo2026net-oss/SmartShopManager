@@ -28,11 +28,13 @@ class _ApiInventoryScreenState extends State<ApiInventoryScreen> {
       widget.api.get('/api/v1/warehouses', companyId: widget.companyId),
       widget.api.get('/api/v1/products', companyId: widget.companyId),
       widget.api.get('/api/v1/inventory/balances', companyId: widget.companyId),
+      widget.api.get('/api/v1/inventory/movements?limit=50', companyId: widget.companyId),
     ]);
     return _InventoryData(
       warehouses: (results[0] as List).cast<Map>(),
       products: (results[1] as List).cast<Map>(),
       balances: (results[2] as List).cast<Map>(),
+      movements: (results[3] as List).cast<Map>(),
     );
   }
 
@@ -264,6 +266,29 @@ class _ApiInventoryScreenState extends State<ApiInventoryScreen> {
                       trailing: Text(_quantity(milli), style: Theme.of(context).textTheme.titleMedium),
                     ));
                   }),
+                const SizedBox(height: 20),
+                Text('آخر حركات المخزون', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 8),
+                if (data.movements.isEmpty)
+                  const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('لا توجد حركات مسجلة')))
+                else
+                  ...data.movements.map((movement) {
+                    final productName = products[movement['product_id'].toString()] ?? 'منتج غير معروف';
+                    final warehouseName = warehouses[movement['warehouse_id'].toString()] ?? 'مستودع غير معروف';
+                    final milli = (movement['quantity_delta_milli'] as num?)?.toInt() ?? 0;
+                    final type = switch (movement['movement_type']) {
+                      'receipt' => 'استلام',
+                      'issue' => 'صرف',
+                      'return' => 'مرتجع',
+                      _ => 'تسوية',
+                    };
+                    return Card(child: ListTile(
+                      leading: Icon(milli < 0 ? Icons.south_west : Icons.north_east),
+                      title: Text('$type • $productName'),
+                      subtitle: Text('$warehouseName • ${movement['reference'] ?? 'بدون مرجع'}'),
+                      trailing: Text(_quantity(milli), style: Theme.of(context).textTheme.titleSmall),
+                    ));
+                  }),
                 const SizedBox(height: 90),
               ],
             ),
@@ -288,10 +313,11 @@ class _ApiInventoryScreenState extends State<ApiInventoryScreen> {
 }
 
 class _InventoryData {
-  const _InventoryData({required this.warehouses, required this.products, required this.balances});
+  const _InventoryData({required this.warehouses, required this.products, required this.balances, required this.movements});
   final List<Map> warehouses;
   final List<Map> products;
   final List<Map> balances;
+  final List<Map> movements;
 }
 
 class _MetricCard extends StatelessWidget {
