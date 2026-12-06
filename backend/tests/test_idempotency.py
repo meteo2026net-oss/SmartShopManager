@@ -195,3 +195,24 @@ def test_replayed_purchase_receipt_does_not_add_stock_or_accounting_twice():
     trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
     assert trial.status_code == 200
     assert trial.json()["is_balanced"] is True
+
+
+def test_replayed_purchase_order_creation_returns_original_order():
+    headers, company_id, branch, warehouse_id, product_id = _workspace()
+    request_headers = {**headers, "Idempotency-Key": "purchase-create-retry-001"}
+    url = f"/api/v1/companies/{company_id}/purchases"
+    payload = {
+        "branch_id": branch["id"],
+        "warehouse_id": warehouse_id,
+        "order_number": f"IDEM-CREATE-{uuid4().hex[:8]}",
+        "supplier_name": "Stable Supplier",
+        "lines": [{"product_id": product_id, "quantity": 5, "unit_cost_minor": 500}],
+    }
+    first = client.post(url, headers=request_headers, json=payload)
+    replay = client.post(url, headers=request_headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+    purchases = client.get(url, headers=headers)
+    assert purchases.status_code == 200
+    assert sum(row["order_number"] == payload["order_number"] for row in purchases.json()) == 1
