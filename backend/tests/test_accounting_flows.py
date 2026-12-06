@@ -113,6 +113,15 @@ def test_posted_journal_can_be_reversed_once_without_mutating_original():
     assert reversal.json()["total_debit_minor"] == 3000
     assert reversal.json()["total_credit_minor"] == 3000
 
+    journal = client.get(f"/api/v1/companies/{company_id}/accounting/journal", headers=headers)
+    assert journal.status_code == 200
+    original_row = next(row for row in journal.json() if row["id"] == original.json()["id"])
+    reversal_row = next(row for row in journal.json() if row["id"] == reversal.json()["id"])
+    assert original_row["is_reversed"] is True
+    assert original_row["reversal_of_id"] is None
+    assert reversal_row["is_reversed"] is False
+    assert reversal_row["reversal_of_id"] == original.json()["id"]
+
     duplicate = client.post(
         f"/api/v1/companies/{company_id}/accounting/journal/{original.json()['id']}/reverse",
         headers=headers,
