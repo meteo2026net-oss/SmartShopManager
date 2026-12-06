@@ -106,6 +106,7 @@ class SaleCreate(BaseModel):
     invoice_number: str = Field(min_length=1, max_length=64)
     customer_id: str | None = Field(default=None, max_length=36)
     branch_id: str | None = Field(default=None, max_length=36)
+    warehouse_id: str | None = Field(default=None, max_length=36)
     discount_minor: int = Field(default=0, ge=0)
     notes: str | None = Field(default=None, max_length=2000)
     lines: list[SaleLineCreate] = Field(min_length=1, max_length=200)
@@ -128,6 +129,7 @@ class SaleResponse(BaseModel):
     invoice_number: str
     customer_id: str | None
     branch_id: str | None
+    warehouse_id: str | None
     status: str
     subtotal_minor: int
     discount_minor: int
