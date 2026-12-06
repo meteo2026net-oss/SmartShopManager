@@ -21,6 +21,7 @@ class _MemoryExpensesStore implements ExpensesLocalStore {
     required int amountMinor,
     required String paymentMethod,
     String? branchId,
+    String? idempotencyKey,
   }) async {
     lastCreated = {
       'id': 'local-expense-1',
