@@ -515,6 +515,49 @@ void main() {
     api.close();
   });
 
+
+  test('RemoteOperationsRepository queues sales with stable invoice and line IDs', () async {
+    final outbox = _RecordingOutbox();
+    var syncCalls = 0;
+    final api = ApiClient(baseUrl: 'https://api.example.test');
+    final repository = RemoteOperationsRepository(
+      api,
+      outbox: outbox,
+      syncNow: () async { syncCalls += 1; },
+    );
+
+    final saleId = await repository.queueSale(
+      'company-1',
+      branchId: 'branch-1',
+      warehouseId: 'warehouse-1',
+      invoiceNumber: 'INV-OFFLINE-9',
+      productId: 'product-8',
+      quantity: 2,
+      unitPriceMinor: 1200,
+      initialPaymentMinor: 500,
+      paymentMethod: 'cash',
+    );
+
+    expect(outbox.calls, 1);
+    expect(outbox.companyId, 'company-1');
+    expect(outbox.entityType, 'sale');
+    expect(outbox.entityId, saleId);
+    expect(outbox.idempotencyKey, saleId);
+    expect(outbox.payload?['id'], saleId);
+    expect(outbox.payload?['invoiceNumber'], 'INV-OFFLINE-9');
+    expect(outbox.payload?['initialPaymentMinor'], 500);
+    expect(outbox.payload?['paymentMethod'], 'cash');
+    final lines = outbox.payload?['lines'] as List;
+    expect(lines, hasLength(1));
+    expect(lines.single['id'], isNotEmpty);
+    expect(lines.single['productId'], 'product-8');
+    expect(lines.single['quantity'], 2);
+    expect(lines.single['unitPriceMinor'], 1200);
+    expect(syncCalls, 1);
+    api.close();
+  });
+
+
 }
 
 class _RecordingOutbox implements SyncOutboxRepository {

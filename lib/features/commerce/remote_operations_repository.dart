@@ -250,6 +250,59 @@ class RemoteOperationsRepository {
         },
       );
 
+  /// Saves a sale locally first and retries it with stable sale/line IDs.
+  Future<String> queueSale(
+    String companyId, {
+    required String branchId,
+    required String warehouseId,
+    required String invoiceNumber,
+    required String productId,
+    required int quantity,
+    required int unitPriceMinor,
+    required int initialPaymentMinor,
+    required String paymentMethod,
+    int discountMinor = 0,
+  }) async {
+    final total = quantity * unitPriceMinor - discountMinor;
+    if (companyId.trim().isEmpty || branchId.trim().isEmpty ||
+        warehouseId.trim().isEmpty || invoiceNumber.trim().isEmpty ||
+        productId.trim().isEmpty || quantity <= 0 || unitPriceMinor < 0 ||
+        discountMinor < 0 || total < 0 || initialPaymentMinor < 0 ||
+        initialPaymentMinor > total ||
+        !const {'cash', 'card', 'bank_transfer', 'other'}.contains(paymentMethod)) {
+      throw ArgumentError('A valid sale, quantity, price, discount, and payment are required');
+    }
+    final saleId = _uuid.v4();
+    final lineId = _uuid.v4();
+    await _outbox.enqueue(
+      companyId: companyId,
+      entityType: 'sale',
+      entityId: saleId,
+      operation: 'create',
+      idempotencyKey: saleId,
+      payload: {
+        'id': saleId,
+        'branchId': branchId,
+        'warehouseId': warehouseId,
+        'invoiceNumber': invoiceNumber,
+        'discountMinor': discountMinor,
+        'initialPaymentMinor': initialPaymentMinor,
+        'paymentMethod': paymentMethod,
+        'lines': [
+          {
+            'id': lineId,
+            'productId': productId,
+            'quantity': quantity,
+            'unitPriceMinor': unitPriceMinor,
+          },
+        ],
+      },
+    );
+    final sync = _syncNow;
+    if (sync != null) unawaited(sync().catchError((Object _) {}));
+    return saleId;
+  }
+
   Future<Map<String, dynamic>> createSale(
     String companyId, {
     required String branchId,

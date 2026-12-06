@@ -223,7 +223,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     if (draft == null || !mounted) return;
     try {
       if (sale) {
-        await widget.repository.createSale(
+        await widget.repository.queueSale(
           widget.companyId,
           branchId: draft.branchId,
           warehouseId: draft.warehouseId,
@@ -249,7 +249,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       if (!mounted) return;
       _refresh();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(sale ? 'تم حفظ فاتورة البيع' : 'تم حفظ أمر الشراء محلياً وسيُزامن عند توفر الاتصال')),
+        SnackBar(content: Text(sale ? 'تم حفظ فاتورة البيع محلياً وستُزامن عند توفر الاتصال' : 'تم حفظ أمر الشراء محلياً وسيُزامن عند توفر الاتصال')),
       );
     } catch (error) {
       if (mounted) {
