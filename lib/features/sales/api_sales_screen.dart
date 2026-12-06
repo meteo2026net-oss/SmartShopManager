@@ -16,12 +16,14 @@ class ApiSalesScreen extends StatefulWidget {
 class _ApiSalesScreenState extends State<ApiSalesScreen> {
   late Future<List<dynamic>> _sales;
   late Future<List<dynamic>> _products;
+  late Future<List<dynamic>> _warehouses;
 
   @override
   void initState() {
     super.initState();
     _sales = _loadSales();
     _products = _loadProducts();
+    _warehouses = _loadWarehouses();
   }
 
   Future<List<dynamic>> _loadSales() async =>
@@ -30,20 +32,29 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
   Future<List<dynamic>> _loadProducts() async =>
       (await widget.api.get('/api/v1/products', companyId: widget.companyId) as List).cast<dynamic>();
 
+  Future<List<dynamic>> _loadWarehouses() async =>
+      (await widget.api.get('/api/v1/warehouses', companyId: widget.companyId) as List).cast<dynamic>();
+
   void _refresh() => setState(() {
         _sales = _loadSales();
         _products = _loadProducts();
+        _warehouses = _loadWarehouses();
       });
 
-  Future<void> _createDraft(List<dynamic> products) async {
+  Future<void> _createDraft(List<dynamic> products, List<dynamic> warehouses) async {
     if (products.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أضف المنتجات أولاً قبل إنشاء فاتورة')));
+      return;
+    }
+    if (warehouses.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أنشئ مستودعاً وأدخل رصيده قبل إنشاء فاتورة قابلة للاعتماد')));
       return;
     }
     final form = GlobalKey<FormState>();
     final invoice = TextEditingController(text: 'INV-${DateTime.now().millisecondsSinceEpoch}');
     final quantity = TextEditingController(text: '1');
     String? productId = (products.first as Map)['id'].toString();
+    String? warehouseId = (warehouses.first as Map)['id'].toString();
     final discount = TextEditingController(text: '0');
     final accepted = await showDialog<bool>(
       context: context,
@@ -58,6 +69,17 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
               child: SingleChildScrollView(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   TextFormField(controller: invoice, decoration: const InputDecoration(labelText: 'رقم الفاتورة'), validator: (v) => v == null || v.trim().isEmpty ? 'مطلوب' : null),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: warehouseId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'مستودع الخصم'),
+                    items: warehouses.map((raw) {
+                      final item = Map<String, dynamic>.from(raw as Map);
+                      return DropdownMenuItem<String>(value: item['id'].toString(), child: Text(item['name'].toString()));
+                    }).toList(),
+                    onChanged: (value) => setDialogState(() => warehouseId = value),
+                  ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     value: productId,
@@ -86,7 +108,7 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
             FilledButton(onPressed: () {
-              if (form.currentState!.validate() && productId != null) {
+              if (form.currentState!.validate() && productId != null && warehouseId != null) {
                 Navigator.pop(context, true);
               }
             }, child: const Text('حفظ المسودة')),
@@ -94,11 +116,12 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
         ),
       )),
     );
-    if (accepted == true && productId != null) {
+    if (accepted == true && productId != null && warehouseId != null) {
       try {
         final qty = double.parse(quantity.text.replaceAll(',', '.'));
         await widget.api.post('/api/v1/sales', companyId: widget.companyId, body: {
           'invoice_number': invoice.text.trim(),
+          'warehouse_id': warehouseId,
           'discount_minor': int.parse(discount.text),
           'lines': [{'product_id': productId, 'quantity_milli': (qty * 1000).round()}],
         });
@@ -128,10 +151,10 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
         textDirection: TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(title: const Text('المبيعات والفواتير')),
-          floatingActionButton: FutureBuilder<List<dynamic>>(
-            future: _products,
+          floatingActionButton: FutureBuilder<List<List<dynamic>>>(
+            future: Future.wait([_products, _warehouses]),
             builder: (context, snapshot) => FloatingActionButton.extended(
-              onPressed: snapshot.hasData ? () => _createDraft(snapshot.data!) : null,
+              onPressed: snapshot.hasData ? () => _createDraft(snapshot.data![0], snapshot.data![1]) : null,
               icon: const Icon(Icons.add),
               label: const Text('فاتورة جديدة'),
             ),
