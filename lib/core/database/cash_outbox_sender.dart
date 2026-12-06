@@ -1,0 +1,69 @@
+import '../network/api_client.dart';
+import 'sync_outbox_repository.dart';
+
+/// Maps locally committed cash operations to the authenticated central API.
+/// Unsupported entity types fail explicitly and remain retryable/dead-lettered;
+/// they are never silently marked as synchronized.
+class CashOutboxSender {
+  CashOutboxSender(this._api);
+
+  final ApiClient _api;
+
+  Future<Map<String, dynamic>> call(SyncOutboxEntry entry) {
+    if (entry.operation != 'create') {
+      throw UnsupportedError(
+        'Unsupported cash outbox operation: ${entry.operation}',
+      );
+    }
+
+    final payload = entry.payload;
+    switch (entry.entityType) {
+      case 'cash_account':
+        return _api.post(
+          '/api/v1/companies/${entry.companyId}/cash/accounts',
+          idempotencyKey: entry.idempotencyKey,
+          body: {
+            'branch_id': _requiredString(payload, 'branchId'),
+            'name': _requiredString(payload, 'name'),
+            'account_type': _requiredString(payload, 'accountType'),
+            'currency_code': _requiredString(payload, 'currencyCode'),
+            'opening_balance_minor': _requiredInt(payload, 'openingBalanceMinor'),
+          },
+        );
+      case 'cash_transaction':
+        return _api.post(
+          '/api/v1/companies/${entry.companyId}/cash/transactions',
+          idempotencyKey: entry.idempotencyKey,
+          body: {
+            'account_id': _requiredString(payload, 'accountId'),
+            'direction': _requiredString(payload, 'direction'),
+            'category': _requiredString(payload, 'category'),
+            'amount_minor': _requiredInt(payload, 'amountMinor'),
+            'currency_code': _requiredString(payload, 'currencyCode'),
+            'reference': payload['reference'],
+            'notes': payload['notes'],
+          },
+        );
+      default:
+        throw UnsupportedError(
+          'No server endpoint mapping for outbox entity: ${entry.entityType}',
+        );
+    }
+  }
+
+  String _requiredString(Map<String, dynamic> payload, String key) {
+    final value = payload[key];
+    if (value is! String || value.trim().isEmpty) {
+      throw FormatException('Outbox payload requires string field: $key');
+    }
+    return value;
+  }
+
+  int _requiredInt(Map<String, dynamic> payload, String key) {
+    final value = payload[key];
+    if (value is! int || value <= 0 && key == 'amountMinor') {
+      throw FormatException('Outbox payload requires valid integer field: $key');
+    }
+    return value;
+  }
+}
