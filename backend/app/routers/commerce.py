@@ -86,6 +86,63 @@ def _company_branch_warehouse(db: Session, company_id: uuid.UUID, branch_id: uui
     return branch, warehouse
 
 
+
+@router.get("/companies/{company_id}/reports/summary")
+def company_report_summary(
+    company_id: uuid.UUID,
+    branch_id: uuid.UUID | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_membership(company_id, user, db)
+    from ..models import RepairOrder
+
+    sales_query = select(
+        func.count(SalesInvoice.id),
+        func.coalesce(func.sum(SalesInvoice.total_minor), 0),
+        func.coalesce(func.sum(SalesInvoice.paid_minor), 0),
+    ).where(SalesInvoice.company_id == company_id)
+    expense_query = select(
+        func.count(OperatingExpense.id),
+        func.coalesce(func.sum(OperatingExpense.amount_minor), 0),
+    ).where(OperatingExpense.company_id == company_id)
+    purchase_query = select(func.count(PurchaseOrder.id)).where(
+        PurchaseOrder.company_id == company_id
+    )
+    stock_query = select(func.coalesce(func.sum(StockMovement.quantity_delta), 0)).where(
+        StockMovement.company_id == company_id
+    )
+    repairs_query = select(func.count(RepairOrder.id)).where(
+        RepairOrder.company_id == company_id,
+        RepairOrder.status.notin_({"delivered", "cancelled"}),
+    )
+    if branch_id is not None:
+        branch = db.scalar(select(Branch).where(
+            Branch.id == branch_id, Branch.company_id == company_id
+        ))
+        if branch is None:
+            raise HTTPException(status_code=404, detail="Branch not found")
+        sales_query = sales_query.where(SalesInvoice.branch_id == branch_id)
+        expense_query = expense_query.where(OperatingExpense.branch_id == branch_id)
+        purchase_query = purchase_query.where(PurchaseOrder.branch_id == branch_id)
+        stock_query = stock_query.where(StockMovement.branch_id == branch_id)
+        repairs_query = repairs_query.where(RepairOrder.intake_branch_id == branch_id)
+
+    sales_count, sales_total, sales_paid = db.execute(sales_query).one()
+    expense_count, expense_total = db.execute(expense_query).one()
+    return {
+        "sales_count": int(sales_count or 0),
+        "sales_total_minor": int(sales_total or 0),
+        "sales_paid_minor": int(sales_paid or 0),
+        "sales_due_minor": int((sales_total or 0) - (sales_paid or 0)),
+        "expenses_count": int(expense_count or 0),
+        "expenses_total_minor": int(expense_total or 0),
+        "purchase_orders_count": int(db.scalar(purchase_query) or 0),
+        "stock_units_net": int(db.scalar(stock_query) or 0),
+        "active_repairs_count": int(db.scalar(repairs_query) or 0),
+    }
+
+
 @router.get("/companies/{company_id}/sales")
 def list_sales(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_company_membership(company_id, user, db)
