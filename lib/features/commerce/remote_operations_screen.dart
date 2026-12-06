@@ -41,7 +41,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
   }
 
   Future<_OperationsData> _load() async {
-    final values = await Future.wait([
+    final values = await Future.wait<dynamic>([
       widget.repository.branches(widget.companyId),
       widget.repository.products(widget.companyId),
       widget.repository.sales(widget.companyId),
