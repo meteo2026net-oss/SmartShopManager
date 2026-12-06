@@ -89,3 +89,13 @@ Migration `0005_sale_warehouse` adds the optional warehouse reference to sales; 
 - `GET /api/v1/cash-transactions` returns recent history and can be filtered by account or invoice.
 - `GET /api/v1/customer-balances` derives posted invoice totals, received amounts, and remaining customer balances.
 - Migration `0006_cash_ledger` adds cash accounts and a tenant-isolated transaction ledger with PostgreSQL RLS.
+
+
+## Purchase orders and receiving
+
+- `POST /api/v1/purchases` creates a supplier purchase order for a selected warehouse and one or more products. Unit cost defaults to the product's cost price unless explicitly supplied.
+- `GET /api/v1/purchases` lists orders with ordered and received quantities.
+- `POST /api/v1/purchases/{purchase_id}/receive` accepts partial or full quantities, records an idempotent purchase receipt, updates received quantities, and appends positive stock movements in one transaction.
+- Receipt idempotency keys are company-scoped and bound to a canonical request hash; reusing a key with different lines or quantities is rejected.
+- Orders move from `ordered` to `partial` and then `received`; over-receiving is rejected. Stock and purchase-line quantities commit together.
+- Migration `0007_purchasing` adds purchase orders, lines, and receipt records with PostgreSQL RLS.
