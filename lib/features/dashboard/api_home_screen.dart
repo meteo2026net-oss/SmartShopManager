@@ -7,6 +7,7 @@ import '../contacts/api_contacts_screen.dart';
 import '../cash/api_cash_screen.dart';
 import '../purchases/api_purchases_screen.dart';
 import '../repairs/api_repair_screen.dart';
+import '../sync/sync_screen.dart';
 import '../inventory/api_inventory_screen.dart';
 import '../sales/api_sales_screen.dart';
 
@@ -161,6 +162,18 @@ class _ApiHomeScreenState extends State<ApiHomeScreen> {
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => ApiRepairScreen(api: widget.api, companyId: widget.company['id'] as String),
+                )),
+              )),
+              const SizedBox(height: 16),
+              Text('المزامنة والعمل دون اتصال', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Card(child: ListTile(
+                leading: const Icon(Icons.sync),
+                title: const Text('مزامنة البيانات المحلية'),
+                subtitle: const Text('إرسال العمليات المعلقة من قاعدة SQLite إلى هذه الشركة'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => SyncScreen(api: widget.api, remoteCompanyId: widget.company['id'] as String),
                 )),
               )),
               const SizedBox(height: 16),
