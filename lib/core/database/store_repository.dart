@@ -103,12 +103,24 @@ class StoreRepository {
     required String code,
   }) async {
     final db = await _database.database;
-    await db.insert('branches', {
-      'id': id,
-      'company_id': companyId,
-      'name': name.trim(),
-      'code': code.trim().toUpperCase(),
-      'created_at': DateTime.now().toUtc().toIso8601String(),
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.insert('branches', {
+        'id': id,
+        'company_id': companyId,
+        'name': name.trim(),
+        'code': code.trim().toUpperCase(),
+        'created_at': now,
+      });
+      await txn.insert('sync_outbox', {
+        'id': _uuid.v4(),
+        'company_id': companyId,
+        'entity_type': 'branch',
+        'entity_id': id,
+        'operation': 'create',
+        'payload_json': jsonEncode({'name': name.trim(), 'code': code.trim().toUpperCase()}),
+        'created_at': now,
+      });
     });
   }
 
@@ -142,6 +154,19 @@ class StoreRepository {
         'branch_id': branchId,
         'name': name.trim(),
         'code': code.trim().toUpperCase(),
+      });
+      await txn.insert('sync_outbox', {
+        'id': _uuid.v4(),
+        'company_id': companyId,
+        'entity_type': 'warehouse',
+        'entity_id': id.trim(),
+        'operation': 'create',
+        'payload_json': jsonEncode({
+          'branchId': branchId,
+          'name': name.trim(),
+          'code': code.trim().toUpperCase(),
+        }),
+        'created_at': DateTime.now().toUtc().toIso8601String(),
       });
     });
   }
@@ -200,15 +225,33 @@ class StoreRepository {
       throw ArgumentError('Prices cannot be negative.');
     }
     final db = await _database.database;
-    await db.insert('products', {
-      'id': id,
-      'company_id': companyId,
-      'sku': sku.trim(),
-      'name': name.trim(),
-      'barcode': barcode?.trim(),
-      'unit_price_minor': unitPriceMinor,
-      'cost_price_minor': costPriceMinor,
-      'track_serial': trackSerial ? 1 : 0,
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.insert('products', {
+        'id': id,
+        'company_id': companyId,
+        'sku': sku.trim(),
+        'name': name.trim(),
+        'barcode': barcode?.trim(),
+        'unit_price_minor': unitPriceMinor,
+        'cost_price_minor': costPriceMinor,
+        'track_serial': trackSerial ? 1 : 0,
+      });
+      await txn.insert('sync_outbox', {
+        'id': _uuid.v4(),
+        'company_id': companyId,
+        'entity_type': 'product',
+        'entity_id': id,
+        'operation': 'create',
+        'payload_json': jsonEncode({
+          'sku': sku.trim(),
+          'name': name.trim(),
+          'barcode': barcode?.trim(),
+          'unitPriceMinor': unitPriceMinor,
+          'costPriceMinor': costPriceMinor,
+        }),
+        'created_at': now,
+      });
     });
   }
 
@@ -355,7 +398,17 @@ class StoreRepository {
         'operation': 'create',
         'payload_json': jsonEncode({
           'saleId': saleId,
-          'invoiceNumber': invoiceNumber,
+          'invoiceNumber': invoiceNumber.trim(),
+          'branchId': branchId,
+          'warehouseId': warehouseId,
+          'currencyCode': currencyCode.toUpperCase(),
+          'discountMinor': discountMinor,
+          'paidMinor': paidMinor,
+          'lines': lines.map((line) => {
+            'productId': line.productId,
+            'quantity': line.quantity,
+            'unitPriceMinor': line.unitPriceMinor,
+          }).toList(),
         }),
         'created_at': now,
       });
@@ -407,8 +460,11 @@ class StoreRepository {
         'operation': 'create',
         'payload_json': jsonEncode({
           'referenceId': referenceId,
+          'branchId': branchId,
+          'warehouseId': warehouseId,
           'productId': productId,
           'quantity': quantity,
+          'movementType': 'receipt',
         }),
         'created_at': now,
       });
@@ -459,13 +515,30 @@ class StoreRepository {
         'note': 'تم تسجيل الجهاز للاستلام',
         'created_at': now,
       });
+      final warehouseRows = await txn.query(
+        'warehouses',
+        columns: ['id'],
+        where: 'company_id = ? AND branch_id = ?',
+        whereArgs: [companyId, intakeBranchId],
+        orderBy: 'name COLLATE NOCASE',
+        limit: 1,
+      );
       await txn.insert('sync_outbox', {
         'id': _uuid.v4(),
         'company_id': companyId,
         'entity_type': 'repair_order',
         'entity_id': id,
         'operation': 'create',
-        'payload_json': jsonEncode({'repairOrderId': id, 'ticketNumber': ticketNumber}),
+        'payload_json': jsonEncode({
+          'repairOrderId': id,
+          'ticketNumber': ticketNumber.trim(),
+          'branchId': intakeBranchId,
+          'warehouseId': warehouseRows.isEmpty ? null : warehouseRows.first['id'],
+          'deviceType': deviceDescription.trim(),
+          'issueDescription': reportedIssue.trim(),
+          'customerName': customerName.trim(),
+          'customerPhone': customerPhone?.trim(),
+        }),
         'created_at': now,
       });
     });
@@ -537,6 +610,7 @@ class StoreRepository {
           'previousStatus': current,
           'nextStatus': nextStatus,
           'customerApproved': customerApproved,
+          'note': note,
         }),
         'created_at': now,
       });
@@ -554,17 +628,24 @@ class StoreRepository {
     );
   }
 
+  Future<List<Map<String, Object?>>> listCompanies() async {
+    final db = await _database.database;
+    return db.query('companies', orderBy: 'name COLLATE NOCASE');
+  }
+
   Future<List<Map<String, Object?>>> pendingSyncEvents({
+    required String companyId,
     int limit = 50,
   }) async {
+    if (companyId.trim().isEmpty) throw ArgumentError.value(companyId, 'companyId');
     if (limit < 1 || limit > 500) {
       throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 500.');
     }
     final db = await _database.database;
     return db.query(
       'sync_outbox',
-      where: 'synced_at IS NULL',
-      whereArgs: const [],
+      where: 'company_id = ? AND synced_at IS NULL',
+      whereArgs: [companyId],
       orderBy: 'created_at ASC',
       limit: limit,
     );
