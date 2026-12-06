@@ -1,5 +1,7 @@
 // ignore_for_file: deprecated_member_use, require_trailing_commas, prefer_interpolation_to_compose_strings
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -64,7 +66,7 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ui.TextDirection.rtl,
           child: AlertDialog(
             title: const Text('إضافة صندوق أو حساب بنكي'),
             content: Column(
@@ -160,7 +162,7 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ui.TextDirection.rtl,
           child: AlertDialog(
             title: Text(direction == 'in' ? 'تسجيل مقبوضات' : 'تسجيل مدفوعات'),
             content: Column(
@@ -240,7 +242,7 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
 
   @override
   Widget build(BuildContext context) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: ui.TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('الصناديق والبنوك'),
