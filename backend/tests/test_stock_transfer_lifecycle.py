@@ -129,6 +129,10 @@ def test_cross_branch_transfer_requires_approval_and_supports_partial_receipts()
     detail = client.get(f"{create_url}/{transfer_id}", headers=headers)
     assert detail.status_code == 200, detail.text
     assert detail.json()["lines"][0]["quantity_received"] == 5
+    assert [event["next_status"] for event in detail.json()["events"]] == [
+        "pending_approval", "approved", "dispatched",
+        "partially_received", "received",
+    ]
     balances = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers).json()
     quantities = {row["warehouse_id"]: row["quantity"] for row in balances}
     assert quantities[source_warehouse_id] == 4
