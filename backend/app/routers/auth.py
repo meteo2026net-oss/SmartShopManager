@@ -17,7 +17,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> TokenRe
     if db.scalar(select(User.id).where(User.email == email)) is not None:
         raise HTTPException(status_code=409, detail="Email is already registered")
     user = User(email=email, display_name=payload.display_name.strip(), password_hash=hash_password(payload.password))
-    company = Company(name=payload.company_name.strip(), base_currency="GBP")
+    company = Company(name=payload.company_name.strip(), base_currency=payload.base_currency.upper())
     db.add_all([user, company])
     try:
         db.flush()
