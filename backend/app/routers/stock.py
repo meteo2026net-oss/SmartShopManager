@@ -26,6 +26,24 @@ class StockReceipt(BaseModel):
     reference: str | None = Field(default=None, max_length=100)
 
 
+
+class StockAdjustment(BaseModel):
+    branch_id: uuid.UUID
+    warehouse_id: uuid.UUID
+    product_id: uuid.UUID
+    quantity_delta: int = Field(ne=0, ge=-1_000_000, le=1_000_000)
+    reason: str = Field(min_length=3, max_length=240)
+
+
+class StockTransfer(BaseModel):
+    branch_id: uuid.UUID
+    source_warehouse_id: uuid.UUID
+    destination_warehouse_id: uuid.UUID
+    product_id: uuid.UUID
+    quantity: int = Field(gt=0, le=1_000_000)
+    reference: str | None = Field(default=None, max_length=100)
+
+
 class StockBalance(BaseModel):
     product_id: uuid.UUID
     warehouse_id: uuid.UUID
@@ -91,6 +109,89 @@ def stock_balances(company_id: uuid.UUID, user: User = Depends(get_current_user)
         StockBalance(product_id=row.product_id, warehouse_id=row.warehouse_id, quantity=int(row.quantity or 0))
         for row in db.execute(statement)
     ]
+
+
+
+@router.post("/companies/{company_id}/stock/adjustments", status_code=status.HTTP_201_CREATED)
+def adjust_stock(company_id: uuid.UUID, payload: StockAdjustment,
+                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
+    branch = db.scalar(select(Branch).where(
+        Branch.id == payload.branch_id, Branch.company_id == company_id, Branch.is_active.is_(True)
+    ))
+    warehouse = db.scalar(select(Warehouse).where(
+        Warehouse.id == payload.warehouse_id, Warehouse.company_id == company_id,
+        Warehouse.branch_id == payload.branch_id,
+    ))
+    product = db.scalar(select(Product).where(
+        Product.id == payload.product_id, Product.company_id == company_id, Product.is_active.is_(True)
+    ).with_for_update())
+    if branch is None or warehouse is None or product is None:
+        raise HTTPException(status_code=404, detail="Branch, warehouse or product not found in this company")
+    current = db.scalar(select(func.coalesce(func.sum(StockMovement.quantity_delta), 0)).where(
+        StockMovement.company_id == company_id,
+        StockMovement.warehouse_id == warehouse.id,
+        StockMovement.product_id == product.id,
+    )) or 0
+    if int(current) + payload.quantity_delta < 0:
+        raise HTTPException(status_code=409, detail="Adjustment would make stock negative")
+    movement = StockMovement(
+        company_id=company_id, branch_id=branch.id, warehouse_id=warehouse.id,
+        product_id=product.id, quantity_delta=payload.quantity_delta,
+        movement_type="adjustment", reference_id=payload.reason.strip(), created_by=user.id,
+    )
+    db.add(movement)
+    db.commit()
+    db.refresh(movement)
+    return {"movement_id": str(movement.id), "quantity_delta": payload.quantity_delta,
+            "balance": int(current) + payload.quantity_delta}
+
+
+@router.post("/companies/{company_id}/stock/transfers", status_code=status.HTTP_201_CREATED)
+def transfer_stock(company_id: uuid.UUID, payload: StockTransfer,
+                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
+    if payload.source_warehouse_id == payload.destination_warehouse_id:
+        raise HTTPException(status_code=422, detail="Source and destination warehouses must differ")
+    branch = db.scalar(select(Branch).where(
+        Branch.id == payload.branch_id, Branch.company_id == company_id, Branch.is_active.is_(True)
+    ))
+    source = db.scalar(select(Warehouse).where(
+        Warehouse.id == payload.source_warehouse_id, Warehouse.company_id == company_id,
+        Warehouse.branch_id == payload.branch_id,
+    ))
+    destination = db.scalar(select(Warehouse).where(
+        Warehouse.id == payload.destination_warehouse_id, Warehouse.company_id == company_id,
+        Warehouse.branch_id == payload.branch_id,
+    ))
+    product = db.scalar(select(Product).where(
+        Product.id == payload.product_id, Product.company_id == company_id, Product.is_active.is_(True)
+    ).with_for_update())
+    if branch is None or source is None or destination is None or product is None:
+        raise HTTPException(status_code=404, detail="Branch, warehouses or product not found in this company")
+    current = db.scalar(select(func.coalesce(func.sum(StockMovement.quantity_delta), 0)).where(
+        StockMovement.company_id == company_id,
+        StockMovement.warehouse_id == source.id,
+        StockMovement.product_id == product.id,
+    )) or 0
+    if int(current) < payload.quantity:
+        raise HTTPException(status_code=409, detail="Insufficient stock in source warehouse")
+    reference = payload.reference or f"transfer:{uuid.uuid4()}"
+    db.add_all([
+        StockMovement(
+            company_id=company_id, branch_id=branch.id, warehouse_id=source.id,
+            product_id=product.id, quantity_delta=-payload.quantity,
+            movement_type="transfer_out", reference_id=reference, created_by=user.id,
+        ),
+        StockMovement(
+            company_id=company_id, branch_id=branch.id, warehouse_id=destination.id,
+            product_id=product.id, quantity_delta=payload.quantity,
+            movement_type="transfer_in", reference_id=reference, created_by=user.id,
+        ),
+    ])
+    db.commit()
+    return {"reference": reference, "quantity": payload.quantity,
+            "source_balance": int(current) - payload.quantity}
 
 
 @router.post("/companies/{company_id}/stock/receipts", status_code=status.HTTP_201_CREATED)
