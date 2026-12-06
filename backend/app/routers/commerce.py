@@ -73,6 +73,7 @@ class PurchaseReceive(BaseModel):
 
 
 class ExpenseCreate(BaseModel):
+    id: uuid.UUID | None = None
     branch_id: uuid.UUID | None = None
     category: str = Field(min_length=2, max_length=60)
     description: str = Field(min_length=2, max_length=2000)
@@ -672,6 +673,7 @@ def create_expense(
         if branch is None:
             raise HTTPException(status_code=404, detail="Branch not found")
     expense = OperatingExpense(
+        id=payload.id or uuid.uuid4(),
         company_id=company_id, branch_id=payload.branch_id, category=payload.category.strip(),
         description=payload.description.strip(), amount_minor=payload.amount_minor,
         payment_method=payload.payment_method, created_by=user.id,
