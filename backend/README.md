@@ -71,3 +71,10 @@ All routes require a bearer token and `X-Company-ID`. Membership is checked on e
 - Quantities use thousandths of a unit. Movement idempotency keys are unique per company; a repeated identical request returns the original movement, while reusing the key with different values is rejected.
 - Negative stock is rejected. Product rows are locked during movement creation on databases that support row-level locks. PostgreSQL RLS is enabled for warehouses and stock movements by migration `0004_inventory_ledger`.
 - This initial ledger API is separate from invoice posting. Sales posting does not yet create an issue movement; that integration requires explicit warehouse selection and an atomic invoice/stock transaction.
+
+
+### Atomic sales posting and inventory deduction
+
+Sales drafts may include `warehouse_id`. Posting requires an active warehouse in the same company, locks the invoice and its product rows, verifies all requested quantities against that warehouse's ledger balance, then writes all issue movements and marks the invoice posted in one database transaction. An insufficient balance rejects the posting without changing the invoice or inventory. Movement references and idempotency keys are generated from the invoice and line identifiers. The API also exposes `GET /api/v1/inventory/movements` for movement history. Existing drafts without a warehouse remain drafts and must be assigned a warehouse before they can be posted.
+
+Migration `0005_sale_warehouse` adds the optional warehouse reference to sales; newly created Flutter invoices select a warehouse before creation.
