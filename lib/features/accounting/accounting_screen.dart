@@ -52,7 +52,7 @@ class _AccountingScreenState extends State<AccountingScreen> {
 
   @override
   Widget build(BuildContext context) => Directionality(
-        textDirection: ui.TextDirection.rtl,
+        textDirection: ui.ui.TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('المحاسبة'),
@@ -170,7 +170,7 @@ class _AccountingScreenState extends State<AccountingScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ui.TextDirection.rtl,
           child: AlertDialog(
             title: const Text('ترحيل قيد يومية'),
             content: SingleChildScrollView(
