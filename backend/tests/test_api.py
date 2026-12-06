@@ -93,3 +93,55 @@ def test_contact_cannot_be_read_from_another_company(client):
     assert client.get("/api/v1/contacts", headers=other_scope).json() == []
     hidden = client.post(f"/api/v1/contacts/{created.json()['id']}/archive", headers=other_scope)
     assert hidden.status_code == 404
+
+
+def test_sales_invoice_draft_post_and_tenant_scope(client):
+    headers, company_id = create_workspace(client, "sales-owner@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    product = client.post("/api/v1/products", headers=scoped, json={
+        "sku": "SALE-PHONE-01", "name": "Phone A",
+        "unit_price_minor": 12500, "cost_price_minor": 8000,
+    })
+    assert product.status_code == 201
+    invoice = client.post("/api/v1/sales", headers=scoped, json={
+        "invoice_number": "INV-0001",
+        "discount_minor": 500,
+        "lines": [{"product_id": product.json()["id"], "quantity_milli": 2000}],
+    })
+    assert invoice.status_code == 201
+    assert invoice.json()["status"] == "draft"
+    assert invoice.json()["subtotal_minor"] == 25000
+    assert invoice.json()["total_minor"] == 24500
+    posted = client.post(f"/api/v1/sales/{invoice.json()['id']}/post", headers=scoped)
+    assert posted.status_code == 200
+    assert posted.json()["status"] == "posted"
+    assert posted.json()["posted_at"] is not None
+    repeated = client.post(f"/api/v1/sales/{invoice.json()['id']}/post", headers=scoped)
+    assert repeated.status_code == 409
+    listed = client.get("/api/v1/sales", headers=scoped)
+    assert listed.status_code == 200
+    assert listed.json()[0]["invoice_number"] == "INV-0001"
+
+
+def test_sales_reject_cross_company_products_and_excess_discount(client):
+    owner_headers, owner_company = create_workspace(client, "sales-owner2@example.com")
+    owner_scope = {**owner_headers, "X-Company-ID": owner_company}
+    product = client.post("/api/v1/products", headers=owner_scope, json={
+        "sku": "PRIVATE-PHONE", "name": "Private phone", "unit_price_minor": 10000
+    })
+    other_headers, other_company = create_workspace(client, "sales-other@example.com")
+    other_scope = {**other_headers, "X-Company-ID": other_company}
+    hidden_product = client.post("/api/v1/sales", headers=other_scope, json={
+        "invoice_number": "OTHER-INV",
+        "lines": [{"product_id": product.json()["id"], "quantity_milli": 1000}],
+    })
+    assert hidden_product.status_code == 422
+    own_product = client.post("/api/v1/products", headers=other_scope, json={
+        "sku": "OWN-PHONE", "name": "Own phone", "unit_price_minor": 1000
+    })
+    too_much_discount = client.post("/api/v1/sales", headers=other_scope, json={
+        "invoice_number": "OTHER-INV-2",
+        "discount_minor": 1001,
+        "lines": [{"product_id": own_product.json()["id"], "quantity_milli": 1000}],
+    })
+    assert too_much_discount.status_code == 422
