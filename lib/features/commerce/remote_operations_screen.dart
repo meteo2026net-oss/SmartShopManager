@@ -400,7 +400,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       );
       controller.dispose();
       if (count == null || !mounted) return;
-      await widget.repository.receivePurchase(
+      await widget.repository.queuePurchaseReceipt(
         widget.companyId,
         order['id'].toString(),
         orderLineId: line['id'].toString(),
@@ -409,7 +409,9 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       if (mounted) {
         _refresh();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم تسجيل استلام الكمية')),
+          const SnackBar(
+            content: Text('تم حفظ الاستلام محلياً وستتم مزامنته تلقائياً عند توفر الاتصال'),
+          ),
         );
       }
     } catch (error) {
