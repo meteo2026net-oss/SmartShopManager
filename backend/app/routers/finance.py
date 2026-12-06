@@ -1,6 +1,8 @@
+import hashlib
+import json
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
@@ -9,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..dependencies import get_current_user, require_company_membership
 from ..finance_models import CashAccount, CashTransaction
+from ..commerce_models import IdempotencyRecord
 from ..models import Branch, User
 
 router = APIRouter(tags=["cash management"])
@@ -102,9 +105,45 @@ def list_cash_transactions(company_id: uuid.UUID, user: User = Depends(get_curre
 
 
 @router.post("/companies/{company_id}/cash/transactions", status_code=status.HTTP_201_CREATED)
-def create_cash_transaction(company_id: uuid.UUID, payload: CashTransactionCreate,
-                             user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_cash_transaction(
+    company_id: uuid.UUID,
+    payload: CashTransactionCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "accountant", "cashier"})
+    endpoint = f"POST:/companies/{company_id}/cash/transactions"
+    request_hash = hashlib.sha256(json.dumps(
+        payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")).hexdigest() if idempotency_key else None
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+
+    def replay_if_present():
+        if idempotency_key is None:
+            return None
+        prior = db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.company_id == company_id,
+            IdempotencyRecord.user_id == user.id,
+            IdempotencyRecord.endpoint == endpoint,
+            IdempotencyRecord.key == idempotency_key,
+        ))
+        if prior is None:
+            return None
+        if prior.request_hash != request_hash:
+            raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
+        if prior.response_json is None:
+            raise HTTPException(status_code=409, detail="An identical request is still being processed")
+        return prior.response_json
+
+    replay = replay_if_present()
+    if replay is not None:
+        return replay
+
+    # Serialize balance checks for this account so concurrent withdrawals cannot overspend.
     account = db.scalar(select(CashAccount).where(
         CashAccount.id == payload.account_id,
         CashAccount.company_id == company_id,
@@ -112,6 +151,10 @@ def create_cash_transaction(company_id: uuid.UUID, payload: CashTransactionCreat
     ).with_for_update())
     if account is None:
         raise HTTPException(status_code=404, detail="Cash account not found")
+    replay = replay_if_present()
+    if replay is not None:
+        return replay
+
     currency = payload.currency_code.upper()
     if currency != account.currency_code:
         raise HTTPException(status_code=422, detail="Transaction currency must match the account currency")
@@ -119,15 +162,30 @@ def create_cash_transaction(company_id: uuid.UUID, payload: CashTransactionCreat
     balance = int(balance_row[1]) if balance_row else 0
     if payload.direction == "out" and payload.amount_minor > balance:
         raise HTTPException(status_code=409, detail="Insufficient account balance")
+    resulting_balance = balance + (payload.amount_minor if payload.direction == "in" else -payload.amount_minor)
     transaction = CashTransaction(
         company_id=company_id, branch_id=account.branch_id, account_id=account.id,
         direction=payload.direction, category=payload.category.strip(),
         amount_minor=payload.amount_minor, currency_code=currency,
         reference=payload.reference, notes=payload.notes, created_by=user.id,
     )
+    response = {
+        "id": str(transaction.id), "account_id": str(account.id),
+        "direction": transaction.direction, "amount_minor": transaction.amount_minor,
+        "balance_minor": resulting_balance,
+    }
     db.add(transaction)
-    db.commit()
-    db.refresh(transaction)
-    return {"id": str(transaction.id), "account_id": str(account.id),
-            "direction": transaction.direction, "amount_minor": transaction.amount_minor,
-            "balance_minor": balance + (transaction.amount_minor if payload.direction == "in" else -transaction.amount_minor)}
+    if idempotency_key is not None:
+        db.add(IdempotencyRecord(
+            company_id=company_id, user_id=user.id, endpoint=endpoint,
+            key=idempotency_key, request_hash=request_hash, response_json=response,
+        ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        replay = replay_if_present()
+        if replay is not None:
+            return replay
+        raise HTTPException(status_code=409, detail="Cash transaction conflicts with an existing operation") from None
+    return response
