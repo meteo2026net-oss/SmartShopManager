@@ -169,12 +169,13 @@ def create_cash_transaction(
         amount_minor=payload.amount_minor, currency_code=currency,
         reference=payload.reference, notes=payload.notes, created_by=user.id,
     )
+    db.add(transaction)
+    db.flush()
     response = {
         "id": str(transaction.id), "account_id": str(account.id),
         "direction": transaction.direction, "amount_minor": transaction.amount_minor,
         "balance_minor": resulting_balance,
     }
-    db.add(transaction)
     if idempotency_key is not None:
         db.add(IdempotencyRecord(
             company_id=company_id, user_id=user.id, endpoint=endpoint,
