@@ -10,13 +10,76 @@ class CashOutboxSender {
   final ApiClient _api;
 
   Future<Map<String, dynamic>> call(SyncOutboxEntry entry) {
+    final payload = entry.payload;
+    if (entry.entityType == 'stock_transfer') {
+      final transferId = _requiredString(payload, 'id');
+      switch (entry.operation) {
+        case 'create':
+          final lines = payload['lines'];
+          if (lines is! List || lines.isEmpty) {
+            throw const FormatException('Stock transfer requires at least one product line');
+          }
+          return _api.post(
+            '/api/v1/companies/${entry.companyId}/stock/transfers/lifecycle',
+            idempotencyKey: entry.idempotencyKey,
+            body: {
+              'id': transferId,
+              'source_branch_id': _requiredString(payload, 'sourceBranchId'),
+              'destination_branch_id': _requiredString(payload, 'destinationBranchId'),
+              'source_warehouse_id': _requiredString(payload, 'sourceWarehouseId'),
+              'destination_warehouse_id': _requiredString(payload, 'destinationWarehouseId'),
+              'notes': payload['notes'],
+              'lines': lines.map((value) {
+                if (value is! Map<String, dynamic>) {
+                  throw const FormatException('Stock transfer line must be an object');
+                }
+                return {
+                  'product_id': _requiredString(value, 'productId'),
+                  'quantity': _requiredInt(value, 'quantity'),
+                };
+              }).toList(growable: false),
+            },
+          );
+        case 'status':
+          return _api.post(
+            '/api/v1/companies/${entry.companyId}/stock/transfers/lifecycle/$transferId/status',
+            idempotencyKey: entry.idempotencyKey,
+            body: {
+              'status': _requiredString(payload, 'status'),
+              'note': payload['note'],
+            },
+          );
+        case 'receive':
+          final lines = payload['lines'];
+          if (lines is! List || lines.isEmpty) {
+            throw const FormatException('Stock receipt requires at least one product line');
+          }
+          return _api.post(
+            '/api/v1/companies/${entry.companyId}/stock/transfers/lifecycle/$transferId/receive',
+            idempotencyKey: entry.idempotencyKey,
+            body: {
+              'note': payload['note'],
+              'lines': lines.map((value) {
+                if (value is! Map<String, dynamic>) {
+                  throw const FormatException('Stock receipt line must be an object');
+                }
+                return {
+                  'product_id': _requiredString(value, 'productId'),
+                  'quantity': _requiredInt(value, 'quantity'),
+                };
+              }).toList(growable: false),
+            },
+          );
+        default:
+          throw UnsupportedError('Unsupported stock transfer operation: ${entry.operation}');
+      }
+    }
     if (entry.operation != 'create') {
       throw UnsupportedError(
         'Unsupported cash outbox operation: ${entry.operation}',
       );
     }
 
-    final payload = entry.payload;
     switch (entry.entityType) {
       case 'purchase_receipt':
         final lines = payload['lines'];
