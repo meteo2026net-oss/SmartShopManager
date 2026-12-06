@@ -181,8 +181,10 @@ class RemoteOperationsRepository {
     String orderId, {
     required String orderLineId,
     required int quantity,
+    String? idempotencyKey,
   }) => _api.post(
         '/api/v1/companies/$companyId/purchases/$orderId/receipts',
+        idempotencyKey: idempotencyKey,
         body: {
           'lines': [
             {'order_line_id': orderLineId, 'quantity': quantity}
