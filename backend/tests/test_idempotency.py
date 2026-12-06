@@ -75,3 +75,23 @@ def test_idempotency_key_cannot_be_reused_for_a_different_sale_payload():
     replay = client.post(f"/api/v1/companies/{company_id}/sales", headers=headers, json=changed)
     assert first.status_code == 201, first.text
     assert replay.status_code == 409
+
+
+def test_replayed_invoice_payment_does_not_collect_twice():
+    headers, company_id, branch, warehouse_id, product_id = _workspace()
+    sale = client.post(f"/api/v1/companies/{company_id}/sales", headers=headers, json={
+        "branch_id": branch["id"],
+        "warehouse_id": warehouse_id,
+        "invoice_number": f"PAY-IDEM-{uuid4().hex[:8]}",
+        "lines": [{"product_id": product_id, "quantity": 2, "unit_price_minor": 1200}],
+    })
+    assert sale.status_code == 201, sale.text
+    payment_headers = {**headers, "Idempotency-Key": "payment-retry-001"}
+    payment_url = f"/api/v1/companies/{company_id}/sales/{sale.json()['id']}/payments"
+    payload = {"amount_minor": 900, "method": "cash", "reference": "counter-1"}
+    first = client.post(payment_url, headers=payment_headers, json=payload)
+    replay = client.post(payment_url, headers=payment_headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+    assert replay.json()["paid_minor"] == 900
