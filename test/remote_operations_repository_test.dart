@@ -597,6 +597,42 @@ void main() {
   });
 
 
+  test('RemoteOperationsRepository rejects invalid stock transfers before network calls', () async {
+    var requests = 0;
+    final mock = MockClient((request) async {
+      requests += 1;
+      return http.Response(jsonEncode({'quantity': 1}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+
+    expect(
+      () => repository.transferStock(
+        'company-1',
+        branchId: 'branch-1',
+        sourceWarehouseId: 'warehouse-1',
+        destinationWarehouseId: 'warehouse-1',
+        productId: 'product-1',
+        quantity: 1,
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => repository.transferStock(
+        'company-1',
+        branchId: 'branch-1',
+        sourceWarehouseId: 'warehouse-1',
+        destinationWarehouseId: 'warehouse-2',
+        productId: 'product-1',
+        quantity: 0,
+      ),
+      throwsArgumentError,
+    );
+    expect(requests, 0);
+    api.close();
+  });
+
+
 }
 
 class _RecordingOutbox implements SyncOutboxRepository {
