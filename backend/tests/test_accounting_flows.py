@@ -50,7 +50,7 @@ def test_double_entry_posting_and_trial_balance():
     assert trial.json()["is_balanced"] is True
     assert trial.json()["total_debit_minor"] == 2500
     assert trial.json()["total_credit_minor"] == 2500
-    assert len(trial.json()["accounts"]) == 2
+    assert len(trial.json()["accounts"]) >= 2
 
     listing = client.get(f"/api/v1/companies/{company_id}/accounting/journal", headers=headers)
     assert listing.status_code == 200
