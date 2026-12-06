@@ -323,7 +323,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     reference.dispose();
     if (result == null || !mounted) return;
     try {
-      await widget.repository.addPayment(
+      await widget.repository.queuePayment(
         widget.companyId,
         invoice['id'].toString(),
         amountMinor: int.parse(result['amount']!),
@@ -331,9 +331,10 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         reference: result['reference']!.isEmpty ? null : result['reference'],
       );
       if (mounted) {
-        _refresh();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم تسجيل الدفعة وتحديث رصيد الفاتورة')),
+          const SnackBar(
+            content: Text('تم حفظ الدفعة محلياً وستتم مزامنتها تلقائياً عند توفر الاتصال'),
+          ),
         );
       }
     } catch (error) {
