@@ -72,7 +72,7 @@ class SyncOutboxRepository {
         prior['entity_type'] == entityType &&
         prior['entity_id'] == entityId &&
         prior['operation'] == operation &&
-        prior['payload_json'] == _canonicalJson(payload);
+        prior['payload_json'] == canonicalOutboxPayloadJson(payload);
     if (!sameOperation) {
       throw StateError(
         'Idempotency key is already assigned to a different operation',
