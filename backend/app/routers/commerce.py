@@ -110,14 +110,20 @@ def create_sale(company_id: uuid.UUID, payload: SaleCreate, user: User = Depends
     products = {}
     subtotal = 0
     for line in payload.lines:
-        product = db.scalar(select(Product).where(
-            Product.id == line.product_id, Product.company_id == company_id, Product.is_active.is_(True)
-        ))
-        if product is None:
-            raise HTTPException(status_code=404, detail="A product was not found in this company")
-        products[line.product_id] = product
         quantities[line.product_id] += line.quantity
         subtotal += line.quantity * line.unit_price_minor
+
+    # Lock product rows in a stable order so concurrent sales and stock
+    # adjustments cannot both validate the same available quantity.
+    for product_id in sorted(quantities, key=str):
+        product = db.scalar(select(Product).where(
+            Product.id == product_id,
+            Product.company_id == company_id,
+            Product.is_active.is_(True),
+        ).with_for_update())
+        if product is None:
+            raise HTTPException(status_code=404, detail="A product was not found in this company")
+        products[product_id] = product
 
     if payload.discount_minor > subtotal:
         raise HTTPException(status_code=422, detail="Discount cannot exceed the subtotal")
