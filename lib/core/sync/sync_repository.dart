@@ -176,6 +176,7 @@ class SyncRepository {
         final localStatus = payload['nextStatus']?.toString();
         final remoteStatus = switch (localStatus) {
           'diagnosing' => 'diagnosing',
+          'waitingForApproval' => 'diagnosing',
           'waitingForParts' => 'waiting_parts',
           'inProgress' => 'in_progress',
           'qualityCheck' || 'readyForPickup' => 'completed',
