@@ -66,4 +66,26 @@ void main() {
       client.close();
     },
   );
+
+  test('ApiClient supports authenticated PATCH JSON requests', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'PATCH');
+      expect(request.url.path, '/api/v1/companies/company-1/members/member-1/role');
+      expect(request.headers['authorization'], 'Bearer staff-token');
+      expect(jsonDecode(request.body), {'role': 'manager'});
+      return http.Response(jsonEncode({'membership_id': 'member-1', 'role': 'manager'}), 200);
+    });
+    final client = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: mock,
+      tokenProvider: () async => 'staff-token',
+    );
+    final result = await client.patch(
+      '/api/v1/companies/company-1/members/member-1/role',
+      body: {'role': 'manager'},
+    );
+    expect(result['role'], 'manager');
+    client.close();
+  });
+
 }
