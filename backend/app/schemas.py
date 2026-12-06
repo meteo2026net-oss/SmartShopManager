@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -92,3 +94,45 @@ class ContactResponse(BaseModel):
     tax_number: str | None
     notes: str | None
     is_active: bool
+
+
+class SaleLineCreate(BaseModel):
+    product_id: str = Field(min_length=1, max_length=36)
+    quantity_milli: int = Field(gt=0, le=1000000000)
+    unit_price_minor: int | None = Field(default=None, ge=0)
+
+
+class SaleCreate(BaseModel):
+    invoice_number: str = Field(min_length=1, max_length=64)
+    customer_id: str | None = Field(default=None, max_length=36)
+    branch_id: str | None = Field(default=None, max_length=36)
+    discount_minor: int = Field(default=0, ge=0)
+    notes: str | None = Field(default=None, max_length=2000)
+    lines: list[SaleLineCreate] = Field(min_length=1, max_length=200)
+
+
+class SaleLineResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    product_id: str
+    description: str
+    quantity_milli: int
+    unit_price_minor: int
+    line_total_minor: int
+
+
+class SaleResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    invoice_number: str
+    customer_id: str | None
+    branch_id: str | None
+    status: str
+    subtotal_minor: int
+    discount_minor: int
+    total_minor: int
+    notes: str | None
+    created_at: datetime
+    posted_at: datetime | None
+    lines: list[SaleLineResponse]
