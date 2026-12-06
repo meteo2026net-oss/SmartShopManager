@@ -80,10 +80,10 @@ jobs:
           from app.database import engine
           with engine.connect() as connection:
               versions = connection.execute(text("SELECT version FROM schema_migrations ORDER BY version")).scalars().all()
-              required = {"ledger_accounts", "journal_entries", "journal_entry_lines", "cash_accounts", "cash_transactions"}
+              required = {"ledger_accounts", "journal_entries", "journal_entry_lines", "cash_accounts", "cash_transactions", "api_idempotency_records"}
               tables = set(inspect(engine).get_table_names())
-              assert len(versions) == 5, versions
+              assert len(versions) == 6, versions
               assert required.issubset(tables), required - tables
               print("Applied migrations:", versions)
-              print("Verified accounting and cash tables")
+              print("Verified accounting, cash, and idempotency tables")
           PY
