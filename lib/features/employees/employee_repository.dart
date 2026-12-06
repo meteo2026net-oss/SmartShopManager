@@ -21,7 +21,7 @@ class EmployeeRepository {
     return _api.post('/api/v1/companies/$companyId/members', body: {
       'email': email.trim(),
       'role': role,
-    });
+    },);
   }
 
   Future<Map<String, dynamic>> updateRole(
