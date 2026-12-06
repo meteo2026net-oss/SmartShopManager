@@ -235,7 +235,11 @@ def change_stock_transfer_status(
     if transfer is None:
         raise HTTPException(status_code=404, detail="Transfer not found")
     current, target = transfer.status, payload.status
-    allowed = (current == "pending_approval" and target in {"approved", "cancelled"}) or (
+    allowed = (
+        current == "pending_approval" and target in {"draft", "approved", "cancelled"}
+    ) or (
+        current == "draft" and target in {"pending_approval", "cancelled"}
+    ) or (
         current == "approved" and target in {"dispatched", "cancelled"}
     )
     if not allowed:
