@@ -35,6 +35,22 @@ class RemoteOperationsRepository {
     String companyId, String orderId,
   ) => _api.get('/api/v1/companies/$companyId/purchases/$orderId');
 
+
+  Future<Map<String, dynamic>> addPayment(
+    String companyId,
+    String invoiceId, {
+    required int amountMinor,
+    required String method,
+    String? reference,
+  }) => _api.post(
+        '/api/v1/companies/$companyId/sales/$invoiceId/payments',
+        body: {
+          'amount_minor': amountMinor,
+          'method': method,
+          if (reference != null) 'reference': reference,
+        },
+      );
+
   Future<Map<String, dynamic>> createSale(
     String companyId, {
     required String branchId,
