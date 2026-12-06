@@ -133,3 +133,35 @@ def test_invoice_payment_closes_balance_and_rejects_overpayment():
     assert payment.json()["outstanding_minor"] == 0
     trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
     assert trial.json()["is_balanced"] is True
+
+def test_remote_catalog_and_purchase_detail_endpoints():
+    headers, company_id, branch, warehouse_id, product_id = workspace()
+    warehouses = client.get(
+        f"/api/v1/companies/{company_id}/warehouses?branch_id={branch['id']}",
+        headers=headers,
+    )
+    assert warehouses.status_code == 200, warehouses.text
+    assert warehouses.json()[0]["id"] == warehouse_id
+    products = client.get(f"/api/v1/companies/{company_id}/products", headers=headers)
+    assert products.status_code == 200
+    assert any(row["id"] == product_id for row in products.json())
+
+    order = client.post(f"/api/v1/companies/{company_id}/purchases", headers=headers, json={
+        "branch_id": branch["id"], "warehouse_id": warehouse_id,
+        "order_number": f"DETAIL-{uuid4().hex[:8]}", "supplier_name": "Remote Supplier",
+        "lines": [{"product_id": product_id, "quantity": 6, "unit_cost_minor": 350}],
+    })
+    assert order.status_code == 201, order.text
+    detail = client.get(
+        f"/api/v1/companies/{company_id}/purchases/{order.json()['id']}",
+        headers=headers,
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["lines"][0]["quantity_ordered"] == 6
+    assert detail.json()["lines"][0]["quantity_received"] == 0
+
+    missing = client.get(
+        f"/api/v1/companies/{uuid4()}/purchases/{order.json()['id']}",
+        headers=headers,
+    )
+    assert missing.status_code == 403
