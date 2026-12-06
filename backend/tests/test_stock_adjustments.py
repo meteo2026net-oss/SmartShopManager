@@ -135,3 +135,37 @@ def test_stock_adjustment_rejects_zero_delta_and_foreign_company_scope():
         },
     )
     assert foreign.status_code == 404
+
+def test_stock_receipt_is_idempotent_and_rejects_key_reuse_with_changed_payload():
+    headers, company_id, branch_id, warehouse_id, product_id = _workspace()
+    url = f"/api/v1/companies/{company_id}/stock/receipts"
+    payload = {
+        "branch_id": branch_id,
+        "warehouse_id": warehouse_id,
+        "product_id": product_id,
+        "quantity": 4,
+        "reference": "DELIVERY-REPLAY-001",
+    }
+    key_headers = {**headers, "Idempotency-Key": "stock-receipt-replay-001"}
+
+    first = client.post(url, headers=key_headers, json=payload)
+    replay = client.post(url, headers=key_headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+
+    changed = client.post(
+        url,
+        headers=key_headers,
+        json={**payload, "quantity": 5},
+    )
+    assert changed.status_code == 409
+
+    balances = client.get(
+        f"/api/v1/companies/{company_id}/stock", headers=headers
+    )
+    row = next(
+        item for item in balances.json()
+        if item["product_id"] == product_id and item["warehouse_id"] == warehouse_id
+    )
+    assert row["quantity"] == 4
