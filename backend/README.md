@@ -51,3 +51,13 @@ Company-scoped customer and supplier records are available through `/api/v1/cont
 - `POST /api/v1/contacts/{id}/archive`: soft-archive a contact without deleting transaction history.
 
 All routes require a bearer token and `X-Company-ID`. Membership is checked on every request, and PostgreSQL RLS is enabled for the contacts table. The `0002_contacts` Alembic migration follows `0001_initial`.
+
+
+## Sales invoices API
+
+- `POST /api/v1/sales`: create a draft invoice with 1–200 lines. Quantity is stored in thousandths (`quantity_milli`); monetary values are integer minor currency units.
+- `GET /api/v1/sales`: list the latest 200 invoices for the selected company, including their lines.
+- `POST /api/v1/sales/{id}/post`: post a draft invoice. Reposting is rejected.
+- Products, optional customer, and optional branch are validated against the active company. Invoice numbers are unique per company.
+- Posting changes the invoice state only. Inventory deduction and payment collection are intentionally not implied until their ledger and stock-movement workflows are implemented.
+- Migration: `0003_sales`. PostgreSQL RLS is enabled for both invoice and line tables.
