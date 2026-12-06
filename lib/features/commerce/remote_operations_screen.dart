@@ -71,7 +71,10 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     );
     final party = TextEditingController();
     final quantity = TextEditingController(text: '1');
-    final amount = TextEditingController(text: '0');
+    final firstProduct = data.products.first;
+    final amount = TextEditingController(
+      text: (sale ? firstProduct['unit_price_minor'] : firstProduct['cost_price_minor']).toString(),
+    );
     final paid = TextEditingController(text: '0');
     var branchId = data.branches.first['id'].toString();
     var productId = data.products.first['id'].toString();
