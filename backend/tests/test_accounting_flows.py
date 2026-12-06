@@ -87,3 +87,40 @@ def test_accounting_reads_are_tenant_scoped():
     other_headers, other_company = create_workspace()
     hidden = client.get(f"/api/v1/companies/{other_company}/accounting/accounts", headers=headers)
     assert hidden.status_code == 404
+
+
+def test_posted_journal_can_be_reversed_once_without_mutating_original():
+    headers, company_id = create_workspace()
+    cash = create_account(headers, company_id, "1000", "asset")
+    sales = create_account(headers, company_id, "4000", "revenue")
+    original = client.post(f"/api/v1/companies/{company_id}/accounting/journal", headers=headers, json={
+        "entry_number": "JE-REV-01",
+        "description": "Original cash sale",
+        "lines": [
+            {"account_id": cash, "debit_minor": 3000, "credit_minor": 0},
+            {"account_id": sales, "debit_minor": 0, "credit_minor": 3000},
+        ],
+    })
+    assert original.status_code == 201, original.text
+
+    reversal = client.post(
+        f"/api/v1/companies/{company_id}/accounting/journal/{original.json()['id']}/reverse",
+        headers=headers,
+        json={"reversal_entry_number": "JE-REV-02", "reason": "Incorrect sale entry"},
+    )
+    assert reversal.status_code == 201, reversal.text
+    assert reversal.json()["reversal_of_id"] == original.json()["id"]
+    assert reversal.json()["total_debit_minor"] == 3000
+    assert reversal.json()["total_credit_minor"] == 3000
+
+    duplicate = client.post(
+        f"/api/v1/companies/{company_id}/accounting/journal/{original.json()['id']}/reverse",
+        headers=headers,
+        json={"reversal_entry_number": "JE-REV-03", "reason": "Second attempt"},
+    )
+    assert duplicate.status_code == 409
+
+    trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
+    assert trial.status_code == 200
+    assert trial.json()["is_balanced"] is True
+    assert all(row["net_debit_minor"] == 0 for row in trial.json()["accounts"])
