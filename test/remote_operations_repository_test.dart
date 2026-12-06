@@ -94,6 +94,7 @@ void main() {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
       expect(request.url.path, '/api/v1/companies/company-1/stock/adjustments');
+      expect(request.headers['idempotency-key'], 'adjustment-123');
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       expect(body['quantity_delta'], -2);
       expect(body['reason'], 'Damaged goods');
@@ -108,6 +109,7 @@ void main() {
       productId: 'product-1',
       quantityDelta: -2,
       reason: 'Damaged goods',
+      idempotencyKey: 'adjustment-123',
     );
     expect(result['balance'], 5);
     api.close();
@@ -117,6 +119,7 @@ void main() {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
       expect(request.url.path, '/api/v1/companies/company-1/stock/transfers');
+      expect(request.headers['idempotency-key'], 'transfer-123');
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       expect(body['source_warehouse_id'], 'warehouse-1');
       expect(body['destination_warehouse_id'], 'warehouse-2');
@@ -132,6 +135,7 @@ void main() {
       destinationWarehouseId: 'warehouse-2',
       productId: 'product-1',
       quantity: 4,
+      idempotencyKey: 'transfer-123',
     );
     expect(result['quantity'], 4);
     api.close();
@@ -165,3 +169,31 @@ void main() {
   });
 
 }
+
+
+  test('RemoteOperationsRepository sends idempotent purchase receipt requests', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/purchases/order-1/receipts',
+      );
+      expect(request.headers['idempotency-key'], 'receipt-123');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['lines'], [
+        {'order_line_id': 'line-1', 'quantity': 2}
+      ]);
+      return http.Response(jsonEncode({'received_now': 2}), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+    final result = await repository.receivePurchase(
+      'company-1',
+      'order-1',
+      orderLineId: 'line-1',
+      quantity: 2,
+      idempotencyKey: 'receipt-123',
+    );
+    expect(result['received_now'], 2);
+    api.close();
+  });
