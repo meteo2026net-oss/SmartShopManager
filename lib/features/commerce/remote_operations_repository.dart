@@ -17,6 +17,12 @@ class RemoteOperationsRepository {
   Future<List<Map<String, dynamic>>> products(String companyId) async =>
       _list(await _api.get('/api/v1/companies/$companyId/products'));
 
+  Future<List<Map<String, dynamic>>> allWarehouses(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/warehouses'));
+
+  Future<List<Map<String, dynamic>>> stock(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/stock'));
+
   Future<List<Map<String, dynamic>>> sales(String companyId) async =>
       _list(await _api.get('/api/v1/companies/$companyId/sales'));
 
