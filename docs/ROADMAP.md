@@ -90,3 +90,5 @@
 
 - [x] Repair tickets with lifecycle transitions and atomic spare-part stock consumption
 - [ ] Repair labor billing, warranty claims, and service history attachments
+
+- [x] Sales returns with stock restoration, return credit, and optional atomic cash refunds
