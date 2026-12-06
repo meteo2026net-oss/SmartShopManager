@@ -44,8 +44,9 @@ void main() {
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
     final sender = CashOutboxSender(api);
-    final result = await sender(entry(
-      entityType: 'cash_account',
+    final result = await sender(
+      entry(
+        entityType: 'cash_account',
       payload: {
         'id': 'local-account-1',
         'branchId': 'branch-1',
@@ -53,8 +54,9 @@ void main() {
         'accountType': 'cash',
         'currencyCode': 'GBP',
         'openingBalanceMinor': 0,
-      },
-    ));
+        },
+      ),
+    );
     expect(result['id'], 'remote-account-1');
     api.close();
   },);
@@ -80,8 +82,9 @@ void main() {
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
     final sender = CashOutboxSender(api);
-    final result = await sender(entry(
-      entityType: 'cash_transaction',
+    final result = await sender(
+      entry(
+        entityType: 'cash_transaction',
       payload: {
         'id': 'local-tx-1',
         'accountId': 'account-1',
@@ -91,8 +94,9 @@ void main() {
         'currencyCode': 'GBP',
         'reference': 'INV-1',
         'notes': null,
-      },
-    ));
+        },
+      ),
+    );
     expect(result['id'], 'remote-tx-1');
     api.close();
   },);
