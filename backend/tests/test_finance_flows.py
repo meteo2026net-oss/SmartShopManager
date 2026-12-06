@@ -70,3 +70,33 @@ def test_cash_account_rejects_wrong_currency_and_cross_company_access():
         "amount_minor": 100, "currency_code": "GBP",
     })
     assert forbidden.status_code == 404
+
+def test_cash_transaction_idempotency_prevents_duplicate_balance_changes():
+    headers, company_id, branch_id = workspace()
+    created = client.post(f"/api/v1/companies/{company_id}/cash/accounts", headers=headers, json={
+        "branch_id": branch_id, "name": "Retry-safe till", "account_type": "cash",
+        "currency_code": "GBP", "opening_balance_minor": 1000,
+    })
+    assert created.status_code == 201, created.text
+    account_id = created.json()["id"]
+    request_headers = {**headers, "Idempotency-Key": "cash-in-transaction-retry-001"}
+    url = f"/api/v1/companies/{company_id}/cash/transactions"
+    payload = {
+        "account_id": account_id, "direction": "in", "category": "sale",
+        "amount_minor": 750, "currency_code": "GBP",
+    }
+    first = client.post(url, headers=request_headers, json=payload)
+    replay = client.post(url, headers=request_headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+    changed = {**payload, "amount_minor": 800}
+    conflict = client.post(url, headers=request_headers, json=changed)
+    assert conflict.status_code == 409
+    accounts = client.get(f"/api/v1/companies/{company_id}/cash/accounts", headers=headers)
+    assert accounts.status_code == 200
+    row = next(item for item in accounts.json() if item["id"] == account_id)
+    assert row["balance_minor"] == 1750
+    transactions = client.get(url, headers=headers)
+    assert transactions.status_code == 200
+    assert sum(item["account_id"] == account_id for item in transactions.json()) == 1
