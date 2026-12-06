@@ -271,6 +271,43 @@ void main() {
     api.close();
   });
 
+  test('expense sender preserves local ID and idempotency key', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/expenses');
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'id': 'local-expense-1',
+        'branch_id': 'branch-1',
+        'category': 'rent',
+        'description': 'Monthly shop rent',
+        'amount_minor': 85000,
+        'payment_method': 'bank_transfer',
+      });
+      return http.Response(
+        jsonEncode({'id': 'local-expense-1', 'amount_minor': 85000}),
+        201,
+      );
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final sender = CashOutboxSender(api);
+    final result = await sender(
+      entry(
+        entityType: 'expense',
+        payload: {
+          'id': 'local-expense-1',
+          'branchId': 'branch-1',
+          'category': 'rent',
+          'description': 'Monthly shop rent',
+          'amountMinor': 85000,
+          'paymentMethod': 'bank_transfer',
+        },
+      ),
+    );
+    expect(result['id'], 'local-expense-1');
+    api.close();
+  });
+
   test('unsupported local entities fail explicitly instead of false sync', () async {
     final api = ApiClient(baseUrl: 'https://api.example.test');
     final sender = CashOutboxSender(api);
