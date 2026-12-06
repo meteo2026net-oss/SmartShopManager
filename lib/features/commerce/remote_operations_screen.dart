@@ -52,14 +52,14 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       widget.repository.pendingPaymentTotals(widget.companyId),
     ]);
     return _OperationsData(
-      branches: values[0],
-      products: values[1],
-      sales: values[2],
-      purchases: values[3],
-      stock: values[4],
-      warehouses: values[5],
-      movements: values[6],
-      pendingPaymentTotals: values[7],
+      branches: (values[0] as List).cast<Map<String, dynamic>>(),
+      products: (values[1] as List).cast<Map<String, dynamic>>(),
+      sales: (values[2] as List).cast<Map<String, dynamic>>(),
+      purchases: (values[3] as List).cast<Map<String, dynamic>>(),
+      stock: (values[4] as List).cast<Map<String, dynamic>>(),
+      warehouses: (values[5] as List).cast<Map<String, dynamic>>(),
+      movements: (values[6] as List).cast<Map<String, dynamic>>(),
+      pendingPaymentTotals: (values[7] as Map).cast<String, int>(),
     );
   }
 
