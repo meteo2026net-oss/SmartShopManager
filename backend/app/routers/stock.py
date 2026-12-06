@@ -242,9 +242,23 @@ def adjust_stock(
 
 
 @router.post("/companies/{company_id}/stock/transfers", status_code=status.HTTP_201_CREATED)
-def transfer_stock(company_id: uuid.UUID, payload: StockTransfer,
-                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def transfer_stock(
+    company_id: uuid.UUID,
+    payload: StockTransfer,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
+    endpoint = f"POST:/companies/{company_id}/stock/transfers"
+    request_hash = _request_hash(payload) if idempotency_key else None
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        replay = _existing_idempotency(db, company_id, user.id, endpoint, idempotency_key, request_hash)
+        if replay is not None:
+            return replay
     if payload.source_warehouse_id == payload.destination_warehouse_id:
         raise HTTPException(status_code=422, detail="Source and destination warehouses must differ")
     branch = db.scalar(select(Branch).where(
@@ -283,9 +297,23 @@ def transfer_stock(company_id: uuid.UUID, payload: StockTransfer,
             movement_type="transfer_in", reference_id=reference, created_by=user.id,
         ),
     ])
-    db.commit()
-    return {"reference": reference, "quantity": payload.quantity,
-            "source_balance": int(current) - payload.quantity}
+    response = {"reference": reference, "quantity": payload.quantity,
+                "source_balance": int(current) - payload.quantity}
+    if idempotency_key is not None:
+        db.add(IdempotencyRecord(
+            company_id=company_id, user_id=user.id, endpoint=endpoint,
+            key=idempotency_key, request_hash=request_hash, response_json=response,
+        ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key is not None:
+            replay = _existing_idempotency(db, company_id, user.id, endpoint, idempotency_key, request_hash)
+            if replay is not None:
+                return replay
+        raise HTTPException(status_code=409, detail="Stock transfer conflicts with an existing operation") from None
+    return response
 
 
 @router.post("/companies/{company_id}/stock/receipts", status_code=status.HTTP_201_CREATED)
