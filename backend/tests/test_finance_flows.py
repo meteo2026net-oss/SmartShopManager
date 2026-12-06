@@ -182,3 +182,74 @@ def test_cash_account_sync_preserves_client_generated_identifier():
     assert movement.status_code == 201, movement.text
     assert movement.json()["account_id"] == local_account_id
     assert movement.json()["id"] == local_transaction_id
+
+
+
+def test_cash_inputs_reject_whitespace_and_normalize_currency_and_optional_text():
+    headers, company_id, branch_id = workspace()
+    base_url = f"/api/v1/companies/{company_id}/cash"
+    blank_account = client.post(
+        f"{base_url}/accounts",
+        headers=headers,
+        json={
+            "branch_id": branch_id,
+            "name": "   ",
+            "account_type": "cash",
+            "currency_code": "GBP",
+            "opening_balance_minor": 0,
+        },
+    )
+    assert blank_account.status_code == 422
+
+    account = client.post(
+        f"{base_url}/accounts",
+        headers=headers,
+        json={
+            "branch_id": branch_id,
+            "name": "  Till  ",
+            "account_type": "cash",
+            "currency_code": "gbp",
+            "opening_balance_minor": 500,
+        },
+    )
+    assert account.status_code == 201, account.text
+    listed = client.get(f"{base_url}/accounts", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()[0]["name"] == "Till"
+    assert listed.json()[0]["currency_code"] == "GBP"
+
+    blank_category = client.post(
+        f"{base_url}/transactions",
+        headers=headers,
+        json={
+            "account_id": account.json()["id"],
+            "direction": "in",
+            "category": "   ",
+            "amount_minor": 100,
+            "currency_code": "GBP",
+        },
+    )
+    assert blank_category.status_code == 422
+
+    movement = client.post(
+        f"{base_url}/transactions",
+        headers=headers,
+        json={
+            "account_id": account.json()["id"],
+            "direction": "in",
+            "category": "  deposit  ",
+            "amount_minor": 100,
+            "currency_code": "gbp",
+            "reference": "   ",
+            "notes": "  received at counter  ",
+        },
+    )
+    assert movement.status_code == 201, movement.text
+    assert movement.json()["balance_minor"] == 600
+    transactions = client.get(f"{base_url}/transactions", headers=headers)
+    assert transactions.status_code == 200
+    row = transactions.json()[0]
+    assert row["category"] == "deposit"
+    assert row["currency_code"] == "GBP"
+    assert row["reference"] is None
+    assert row["notes"] == "received at counter"
