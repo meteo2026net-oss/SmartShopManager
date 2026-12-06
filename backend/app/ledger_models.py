@@ -35,6 +35,7 @@ class JournalEntry(Base):
     entry_number: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str] = mapped_column(String(500), nullable=False)
     reference: Mapped[str | None] = mapped_column(String(120))
+    reversal_of_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("journal_entries.id", ondelete="RESTRICT"), unique=True)
     status: Mapped[str] = mapped_column(String(16), default="posted", nullable=False)
     total_debit_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     total_credit_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
