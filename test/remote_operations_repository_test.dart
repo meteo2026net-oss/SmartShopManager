@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:smart_shop_manager/core/database/sync_outbox_repository.dart';
 import 'package:smart_shop_manager/core/network/api_client.dart';
 import 'package:smart_shop_manager/features/commerce/remote_operations_repository.dart';
 
