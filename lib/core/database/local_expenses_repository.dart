@@ -5,9 +5,22 @@ import 'package:uuid/uuid.dart';
 
 import 'app_database.dart';
 
+abstract class ExpensesLocalStore {
+  Future<Map<String, dynamic>> create({
+    required String companyId,
+    required String category,
+    required String description,
+    required int amountMinor,
+    required String paymentMethod,
+    String? branchId,
+  });
+  Future<List<Map<String, dynamic>>> list(String companyId);
+  Future<void> cacheRemote(Map<String, dynamic> expense, String companyId);
+}
+
 /// Local-first operating expenses. The expense and its outbox operation are
 /// committed atomically, then delivered by the connectivity-aware worker.
-class LocalExpensesRepository {
+class LocalExpensesRepository implements ExpensesLocalStore {
   LocalExpensesRepository({AppDatabase? database})
       : _database = database ?? AppDatabase.instance;
 
