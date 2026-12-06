@@ -74,7 +74,9 @@ class FinanceRepository {
       'company_id': companyId,
       'payload_json': jsonEncode(payload),
       'fetched_at': DateTime.now().toUtc().toIso8601String(),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   Future<Object?> _readCache(String key) async {
