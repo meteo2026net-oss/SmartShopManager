@@ -176,4 +176,4 @@ def test_owner_can_create_additional_warehouse_for_company_branch():
         headers=headers,
     )
     assert listed.status_code == 200
-    assert {row["code"] for row in listed.json()} >= {"MAIN", "SECONDARY"}
+    assert {row["code"] for row in listed.json()} >= {"MAIN-WH", "SECONDARY"}
