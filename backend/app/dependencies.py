@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .database import get_db
 from .models import Membership, User
-from .security import decode_access_token
+from .security import decode_access_token_with_version
 from .session_models import UserTokenVersion
 
 _bearer = HTTPBearer(auto_error=False)
@@ -20,7 +20,7 @@ def get_current_user(
     if credentials is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
     try:
-        user_id, token_version = decode_access_token(credentials.credentials)
+        user_id, token_version = decode_access_token_with_version(credentials.credentials)
     except Exception:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token") from None
     user = db.scalar(select(User).where(User.id == user_id, User.is_active.is_(True)))
