@@ -110,11 +110,12 @@ class SyncOutboxRepository {
           whereArgs: [row['id']],
         );
         if (changed == 1) {
-          claimed.add(SyncOutboxEntry.fromMap({
-            ...row,
-            'state': 'sending',
-          },
-          ));
+          claimed.add(
+            SyncOutboxEntry.fromMap({
+              ...row,
+              'state': 'sending',
+            }),
+          );
         }
       }
       return claimed;
