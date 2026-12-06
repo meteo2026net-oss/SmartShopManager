@@ -24,6 +24,42 @@ SyncOutboxEntry entry({
 );
 
 void main() {
+
+  test('invoice payment sender forwards stable key and payment details', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/sales/invoice-1/payments',
+      );
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'amount_minor': 3500,
+        'method': 'bank_transfer',
+        'reference': 'BANK-REF-9',
+      });
+      return http.Response(
+        jsonEncode({'invoice_id': 'invoice-1', 'outstanding_minor': 1500}),
+        201,
+      );
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final sender = CashOutboxSender(api);
+    final result = await sender(
+      entry(
+        entityType: 'sale_payment',
+        payload: {
+          'invoiceId': 'invoice-1',
+          'amountMinor': 3500,
+          'method': 'bank_transfer',
+          'reference': 'BANK-REF-9',
+        },
+      ),
+    );
+    expect(result['outstanding_minor'], 1500);
+    api.close();
+  });
+
   test('sale sender maps full invoice and preserves client IDs', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
