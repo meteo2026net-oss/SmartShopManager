@@ -1,0 +1,46 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:smart_shop_manager/core/network/api_client.dart';
+import 'package:smart_shop_manager/features/commerce/remote_operations_repository.dart';
+
+void main() {
+  test('RemoteOperationsRepository collects a partial invoice payment', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/sales/invoice-1/payments',
+      );
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['amount_minor'], 3500);
+      expect(body['method'], 'bank_transfer');
+      expect(body['reference'], 'BANK-REF-9');
+      return http.Response(
+        jsonEncode({
+          'invoice_id': 'invoice-1',
+          'paid_minor': 8500,
+          'outstanding_minor': 1500,
+          'status': 'partial',
+        }),
+        201,
+      );
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+
+    final result = await repository.addPayment(
+      'company-1',
+      'invoice-1',
+      amountMinor: 3500,
+      method: 'bank_transfer',
+      reference: 'BANK-REF-9',
+    );
+
+    expect(result['outstanding_minor'], 1500);
+    expect(result['status'], 'partial');
+    api.close();
+  });
+}
