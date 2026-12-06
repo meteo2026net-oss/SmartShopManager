@@ -10,10 +10,13 @@ class AuthRepository {
   final SessionStore _sessionStore;
 
   Future<void> login({required String email, required String password}) async {
-    final result = await _api.post('/api/v1/auth/token', body: {
-      'email': email.trim().toLowerCase(),
-      'password': password,
-    });
+    final result = await _api.post(
+      '/api/v1/auth/token',
+      body: {
+        'email': email.trim().toLowerCase(),
+        'password': password,
+      },
+    );
     await _saveToken(result);
   }
 
@@ -24,13 +27,16 @@ class AuthRepository {
     required String companyName,
     String baseCurrency = 'GBP',
   }) async {
-    final result = await _api.post('/api/v1/auth/register', body: {
-      'display_name': displayName.trim(),
-      'email': email.trim().toLowerCase(),
-      'password': password,
-      'company_name': companyName.trim(),
-      'base_currency': baseCurrency.toUpperCase(),
-    });
+    final result = await _api.post(
+      '/api/v1/auth/register',
+      body: {
+        'display_name': displayName.trim(),
+        'email': email.trim().toLowerCase(),
+        'password': password,
+        'company_name': companyName.trim(),
+        'base_currency': baseCurrency.toUpperCase(),
+      },
+    );
     await _saveToken(result);
   }
 
