@@ -45,7 +45,6 @@ void main() {
     expect(result['status'], 'partial');
     api.close();
   });
-}
 
   test('RemoteOperationsRepository creates a branch-scoped warehouse', () async {
     final mock = MockClient((request) async {
@@ -90,3 +89,4 @@ void main() {
     expect(result['id'], 'branch-2');
     api.close();
   });
+}
