@@ -246,8 +246,8 @@ class RepairOrder(Base):
     __table_args__ = (
         UniqueConstraint("company_id", "ticket_number", name="uq_repair_company_ticket"),
         UniqueConstraint("company_id", "id", name="uq_repair_company_id"),
+        UniqueConstraint("company_id", "imei", name="uq_repair_company_imei"),
         ForeignKeyConstraint(["company_id", "customer_id"], ["contacts.company_id", "contacts.id"]),
-        ForeignKeyConstraint(["company_id", "branch_id"], ["branches.company_id", "branches.id"]),
         ForeignKeyConstraint(["company_id", "warehouse_id"], ["warehouses.company_id", "warehouses.id"]),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
