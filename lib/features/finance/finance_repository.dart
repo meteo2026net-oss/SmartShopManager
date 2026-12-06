@@ -42,8 +42,10 @@ class FinanceRepository {
     required String currencyCode,
     String? reference,
     String? notes,
+    String? idempotencyKey,
   }) {
-    return _api.post('/api/v1/companies/$companyId/cash/transactions', body: {
+    return _api.post('/api/v1/companies/$companyId/cash/transactions',
+      idempotencyKey: idempotencyKey, body: {
       'account_id': accountId,
       'direction': direction,
       'category': category,
