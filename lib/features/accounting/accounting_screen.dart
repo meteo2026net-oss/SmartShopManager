@@ -64,6 +64,19 @@ class _AccountingScreenState extends State<AccountingScreen> {
               ),
             ],
           ),
+          floatingActionButton: FutureBuilder<_AccountingData>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (!snapshot.hasData || snapshot.data!.accounts.length < 2) {
+                return const SizedBox.shrink();
+              }
+              return FloatingActionButton.extended(
+                onPressed: () => _showPostDialog(snapshot.data!.accounts),
+                icon: const Icon(Icons.add),
+                label: const Text('قيد جديد'),
+              );
+            },
+          ),
           body: FutureBuilder<_AccountingData>(
             future: _future,
             builder: (context, snapshot) {
@@ -143,6 +156,115 @@ class _AccountingScreenState extends State<AccountingScreen> {
           ),
         ),
       );
+
+  Future<void> _showPostDialog(List<Map<String, dynamic>> accounts) async {
+    if (accounts.length < 2) return;
+    final number = TextEditingController(
+      text: 'JE-' + DateTime.now().millisecondsSinceEpoch.toString(),
+    );
+    final description = TextEditingController();
+    final amount = TextEditingController();
+    var debitId = accounts.first['id'].toString();
+    var creditId = accounts[1]['id'].toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('ترحيل قيد يومية'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: number,
+                    decoration: const InputDecoration(labelText: 'رقم القيد'),
+                  ),
+                  TextField(
+                    controller: description,
+                    decoration: const InputDecoration(labelText: 'البيان'),
+                  ),
+                  DropdownButtonFormField<String>(
+                    value: debitId,
+                    decoration: const InputDecoration(labelText: 'الحساب المدين'),
+                    items: accounts.map((row) => DropdownMenuItem(
+                      value: row['id'].toString(),
+                      child: Text(row['code'].toString() + ' - ' + row['name'].toString()),
+                    )).toList(),
+                    onChanged: (value) => setDialogState(() => debitId = value ?? debitId),
+                  ),
+                  DropdownButtonFormField<String>(
+                    value: creditId,
+                    decoration: const InputDecoration(labelText: 'الحساب الدائن'),
+                    items: accounts.map((row) => DropdownMenuItem(
+                      value: row['id'].toString(),
+                      child: Text(row['code'].toString() + ' - ' + row['name'].toString()),
+                    )).toList(),
+                    onChanged: (value) => setDialogState(() => creditId = value ?? creditId),
+                  ),
+                  TextField(
+                    controller: amount,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'المبلغ بأصغر وحدة نقدية',
+                      helperText: 'مثال: 1250 = 12.50',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final value = int.tryParse(amount.text.trim());
+                  if (number.text.trim().isNotEmpty &&
+                      description.text.trim().length >= 2 &&
+                      value != null && value > 0 && debitId != creditId) {
+                    Navigator.pop(dialogContext, true);
+                  }
+                },
+                child: const Text('ترحيل القيد'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (confirmed == true && mounted) {
+      try {
+        final value = int.parse(amount.text.trim());
+        await widget.repository.postJournalEntry(
+          widget.companyId,
+          entryNumber: number.text,
+          description: description.text,
+          lines: [
+            {'account_id': debitId, 'debit_minor': value, 'credit_minor': 0},
+            {'account_id': creditId, 'debit_minor': 0, 'credit_minor': value},
+          ],
+        );
+        if (mounted) {
+          _refresh();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تم ترحيل القيد المتوازن')),
+          );
+        }
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('تعذر ترحيل القيد: ' + error.toString())),
+          );
+        }
+      }
+    }
+    number.dispose();
+    description.dispose();
+    amount.dispose();
+  }
 
   Widget _totalRow(String label, String value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
