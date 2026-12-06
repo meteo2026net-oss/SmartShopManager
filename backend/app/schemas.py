@@ -136,3 +136,49 @@ class SaleResponse(BaseModel):
     created_at: datetime
     posted_at: datetime | None
     lines: list[SaleLineResponse]
+
+
+class WarehouseCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    code: str = Field(min_length=2, max_length=32)
+    branch_id: str | None = Field(default=None, max_length=36)
+
+
+class WarehouseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    branch_id: str | None
+    code: str
+    name: str
+    is_active: bool
+
+
+class StockMovementCreate(BaseModel):
+    warehouse_id: str = Field(min_length=1, max_length=36)
+    product_id: str = Field(min_length=1, max_length=36)
+    quantity_delta_milli: int = Field(ne=0, le=1000000000, ge=-1000000000)
+    movement_type: Literal["receipt", "issue", "adjustment", "return"]
+    reference: str | None = Field(default=None, max_length=100)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class StockMovementResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    warehouse_id: str
+    product_id: str
+    quantity_delta_milli: int
+    movement_type: str
+    reference: str | None
+    idempotency_key: str | None
+    notes: str | None
+    created_at: datetime
+
+
+class StockBalanceResponse(BaseModel):
+    warehouse_id: str
+    product_id: str
+    quantity_milli: int
