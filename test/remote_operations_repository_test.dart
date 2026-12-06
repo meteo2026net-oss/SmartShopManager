@@ -10,40 +10,16 @@ import 'package:smart_shop_manager/core/network/api_client.dart';
 import 'package:smart_shop_manager/features/commerce/remote_operations_repository.dart';
 
 void main() {
-  test('RemoteOperationsRepository loads invoice details and submits sales returns', () async {
-    var requests = 0;
-    final mock = MockClient((request) async {
-      requests += 1;
-      if (request.method == 'GET') {
-        expect(request.url.path, '/api/v1/companies/company-1/sales/invoice-9');
-        return http.Response(jsonEncode({
-          'id': 'invoice-9',
-          'lines': [
-            {'id': 'line-9', 'returnable_quantity': 2},
-          ],
-        }), 200);
-      }
-      expect(request.method, 'POST');
-      expect(
-        request.url.path,
-        '/api/v1/companies/company-1/sales/invoice-9/returns',
-      );
-      expect(request.headers['idempotency-key'], isNotEmpty);
-      final body = jsonDecode(request.body) as Map<String, dynamic>;
-      expect(body['return_number'], 'RET-9');
-      expect(body['reason'], 'Unopened item');
-      expect(body['refund_method'], 'cash');
-      expect(body['lines'], [
-        {'invoice_line_id': 'line-9', 'quantity': 1},
-      ]);
-      return http.Response(jsonEncode({'refunded_minor': 1200}), 201);
-    });
-    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
-    final repository = RemoteOperationsRepository(api);
-
-    final detail = await repository.salesDetail('company-1', 'invoice-9');
-    expect((detail['lines'] as List).length, 1);
-    final result = await repository.createSalesReturn(
+  test('RemoteOperationsRepository queues sales returns for offline sync', () async {
+    final outbox = _RecordingOutbox();
+    var syncCalls = 0;
+    final api = ApiClient(baseUrl: 'https://api.example.test');
+    final repository = RemoteOperationsRepository(
+      api,
+      outbox: outbox,
+      syncNow: () async { syncCalls += 1; },
+    );
+    final operationId = await repository.queueSalesReturn(
       'company-1',
       'invoice-9',
       returnNumber: 'RET-9',
@@ -52,8 +28,22 @@ void main() {
       invoiceLineId: 'line-9',
       quantity: 1,
     );
-    expect(result['refunded_minor'], 1200);
-    expect(requests, 2);
+    expect(outbox.calls, 1);
+    expect(outbox.companyId, 'company-1');
+    expect(outbox.entityType, 'sale_return');
+    expect(outbox.entityId, operationId);
+    expect(outbox.operation, 'create');
+    expect(outbox.idempotencyKey, operationId);
+    expect(outbox.payload, {
+      'invoiceId': 'invoice-9',
+      'returnNumber': 'RET-9',
+      'reason': 'Unopened item',
+      'refundMethod': 'cash',
+      'lines': [
+        {'invoiceLineId': 'line-9', 'quantity': 1},
+      ],
+    });
+    expect(syncCalls, 1);
     api.close();
   });
 
