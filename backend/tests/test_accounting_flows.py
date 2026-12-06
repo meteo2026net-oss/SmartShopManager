@@ -237,6 +237,21 @@ def test_accounting_period_can_be_closed_once_and_blocks_new_journals():
     from datetime import date
 
     headers, company_id = create_workspace()
+    cash = create_account(headers, company_id, "1000", "asset")
+    revenue = create_account(headers, company_id, "4000", "revenue")
+    original = client.post(
+        f"/api/v1/companies/{company_id}/accounting/journal",
+        headers=headers,
+        json={
+            "entry_number": "JE-BEFORE-CLOSE",
+            "description": "Entry posted before close",
+            "lines": [
+                {"account_id": cash, "debit_minor": 100, "credit_minor": 0},
+                {"account_id": revenue, "debit_minor": 0, "credit_minor": 100},
+            ],
+        },
+    )
+    assert original.status_code == 201, original.text
     today = date.today()
     start = today.replace(day=1)
     close = client.post(
@@ -261,8 +276,13 @@ def test_accounting_period_can_be_closed_once_and_blocks_new_journals():
     )
     assert repeated.status_code == 409
 
-    cash = create_account(headers, company_id, "1000", "asset")
-    revenue = create_account(headers, company_id, "4000", "revenue")
+    reversal_blocked = client.post(
+        f"/api/v1/companies/{company_id}/accounting/journal/{original.json()['id']}/reverse",
+        headers=headers,
+        json={"reversal_entry_number": "REV-CLOSED", "reason": "Period already closed"},
+    )
+    assert reversal_blocked.status_code == 409
+
     blocked = client.post(
         f"/api/v1/companies/{company_id}/accounting/journal",
         headers=headers,
