@@ -43,4 +43,34 @@ void main() {
     expect(result['balance_minor'], 3250);
     api.close();
   });
+
+  test('FinanceRepository sends an idempotency key when creating cash accounts', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/cash/accounts');
+      expect(request.headers['idempotency-key'], 'account-create-123');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['branch_id'], 'branch-1');
+      expect(body['opening_balance_minor'], 5000);
+      return http.Response(
+        jsonEncode({'id': 'account-1', 'name': 'Main till'}),
+        201,
+      );
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = FinanceRepository(api);
+
+    final result = await repository.createAccount(
+      'company-1',
+      branchId: 'branch-1',
+      name: 'Main till',
+      accountType: 'cash',
+      currencyCode: 'GBP',
+      openingBalanceMinor: 5000,
+      idempotencyKey: 'account-create-123',
+    );
+
+    expect(result['id'], 'account-1');
+    api.close();
+  });
 }
