@@ -9,6 +9,42 @@ import 'package:smart_shop_manager/core/network/api_client.dart';
 import 'package:smart_shop_manager/features/catalog/catalog_repository.dart';
 
 void main() {
+  test('CatalogRepository serves the last product snapshot while offline', () async {
+    final mock = MockClient((request) async => http.Response(
+      jsonEncode({'items': [
+        {'id': 'product-cached', 'name': 'Cached product'}
+      ]}), 200));
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    String? savedKey;
+    Object? savedPayload;
+    final repository = CatalogRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        expect(companyId, 'company-1');
+        savedKey = key;
+        savedPayload = payload;
+      },
+      cacheReader: (key) async => key == savedKey ? savedPayload : null,
+    );
+
+    final live = await repository.products('company-1');
+    expect(live.single['id'], 'product-cached');
+    expect(savedPayload, isA<List<Map<String, dynamic>>>());
+    api.close();
+
+    final offlineApi = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => throw Exception('offline')),
+    );
+    final offlineRepository = CatalogRepository(
+      offlineApi,
+      cacheReader: (key) async => key == savedKey ? savedPayload : null,
+    );
+    final cached = await offlineRepository.products('company-1');
+    expect(cached.single['name'], 'Cached product');
+    offlineApi.close();
+  });
+
   test('CatalogRepository creates product with price and barcode fields', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
