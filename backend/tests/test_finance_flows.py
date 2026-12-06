@@ -113,3 +113,9 @@ def test_cash_transaction_idempotency_prevents_duplicate_balance_changes():
     transactions = client.get(url, headers=headers)
     assert transactions.status_code == 200
     assert sum(item["account_id"] == account_id for item in transactions.json()) == 1
+    journal = client.get(f"/api/v1/companies/{company_id}/accounting/journal", headers=headers)
+    assert journal.status_code == 200, journal.text
+    movement_entries = [item for item in journal.json() if item["reference"] == first.json()["id"]]
+    assert len(movement_entries) == 1
+    assert movement_entries[0]["total_debit_minor"] == 750
+    assert movement_entries[0]["total_credit_minor"] == 750
