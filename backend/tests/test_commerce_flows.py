@@ -52,6 +52,10 @@ def test_sale_decrements_stock_and_records_partial_payment():
     assert sale.json()["total_minor"] == 3000
     balances = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers).json()
     assert balances[0]["quantity"] == 7
+    trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
+    assert trial.status_code == 200
+    assert trial.json()["is_balanced"] is True
+    assert trial.json()["total_debit_minor"] == trial.json()["total_credit_minor"] == 5200
 
 
 def test_purchase_receipts_are_partial_and_cannot_over_receive():
@@ -82,6 +86,9 @@ def test_purchase_receipts_are_partial_and_cannot_over_receive():
     )
     assert final.status_code == 200, final.text
     assert final.json()["status"] == "received"
+    trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
+    assert trial.json()["is_balanced"] is True
+    assert trial.json()["total_debit_minor"] == trial.json()["total_credit_minor"] == 3200
 
 
 def test_operating_expense_is_company_scoped_and_listed():
@@ -94,6 +101,9 @@ def test_operating_expense_is_company_scoped_and_listed():
     listed = client.get(f"/api/v1/companies/{company_id}/expenses", headers=headers)
     assert listed.status_code == 200
     assert listed.json()[0]["amount_minor"] == 85000
+    trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
+    assert trial.json()["is_balanced"] is True
+    assert trial.json()["total_debit_minor"] == trial.json()["total_credit_minor"] == 85000
 
 def test_invoice_payment_closes_balance_and_rejects_overpayment():
     headers, company_id, branch, warehouse_id, product_id = workspace()
@@ -121,3 +131,5 @@ def test_invoice_payment_closes_balance_and_rejects_overpayment():
     assert payment.status_code == 201, payment.text
     assert payment.json()["status"] == "paid"
     assert payment.json()["outstanding_minor"] == 0
+    trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
+    assert trial.json()["is_balanced"] is True
