@@ -107,8 +107,8 @@ def stock_movement_history(
         raise HTTPException(status_code=422, detail="Limit must be between 1 and 250")
     statement = (
         select(StockMovement, Product.name, Product.sku, Warehouse.name)
-        .join(Product, Product.id == StockMovement.product_id)
-        .join(Warehouse, Warehouse.id == StockMovement.warehouse_id)
+        .join(Product, (Product.id == StockMovement.product_id) & (Product.company_id == StockMovement.company_id))
+        .join(Warehouse, (Warehouse.id == StockMovement.warehouse_id) & (Warehouse.company_id == StockMovement.company_id))
         .where(StockMovement.company_id == company_id)
     )
     if warehouse_id is not None:
