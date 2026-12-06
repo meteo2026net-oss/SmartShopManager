@@ -15,7 +15,7 @@ from ..dependencies import get_current_user, require_company_membership
 from ..models import Branch, Product, StockMovement, User, Warehouse
 from ..commerce_models import (
     IdempotencyRecord, InvoicePayment, OperatingExpense, PurchaseOrder, PurchaseOrderLine,
-    SalesInvoice, SalesInvoiceLine,
+    SalesInvoice, SalesInvoiceLine, SalesReturn, SalesReturnLine,
 )
 
 router = APIRouter(tags=["commerce"])
@@ -38,6 +38,18 @@ class SaleCreate(BaseModel):
     lines: list[SaleLineInput] = Field(min_length=1, max_length=200)
     initial_payment_minor: int = Field(default=0, ge=0)
     payment_method: str = Field(default="cash", pattern="^(cash|card|bank_transfer|other)$")
+
+
+class SalesReturnLineInput(BaseModel):
+    invoice_line_id: uuid.UUID
+    quantity: int = Field(gt=0, le=100000)
+
+
+class SalesReturnCreate(BaseModel):
+    return_number: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=3, max_length=500)
+    refund_method: str = Field(default="cash", pattern="^(cash|card|bank_transfer|other)$")
+    lines: list[SalesReturnLineInput] = Field(min_length=1, max_length=200)
 
 
 class PaymentInput(BaseModel):
@@ -260,6 +272,7 @@ def create_sale(
                 id=line.id or uuid.uuid4(),
                 invoice_id=invoice.id, product_id=line.product_id, quantity=line.quantity,
                 unit_price_minor=line.unit_price_minor, line_total_minor=line.quantity * line.unit_price_minor,
+                unit_cost_minor=products[line.product_id].cost_price_minor,
             ))
         for product_id, quantity in quantities.items():
             db.add(StockMovement(
@@ -421,6 +434,218 @@ def add_invoice_payment(
             if prior is not None:
                 raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request") from None
         raise HTTPException(status_code=409, detail="Payment conflicts with an existing operation") from None
+    return response
+
+
+@router.get("/companies/{company_id}/sales/{invoice_id}/returns")
+def list_sales_returns(
+    company_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_membership(company_id, user, db)
+    invoice = db.scalar(select(SalesInvoice).where(
+        SalesInvoice.id == invoice_id, SalesInvoice.company_id == company_id
+    ))
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    rows = db.scalars(
+        select(SalesReturn).where(
+            SalesReturn.company_id == company_id,
+            SalesReturn.invoice_id == invoice_id,
+        ).order_by(SalesReturn.created_at.desc())
+    ).all()
+    return [{
+        "id": str(row.id),
+        "return_number": row.return_number,
+        "reason": row.reason,
+        "total_minor": row.total_minor,
+        "refunded_minor": row.refunded_minor,
+        "refund_method": row.refund_method,
+        "created_at": row.created_at.isoformat(),
+    } for row in rows]
+
+
+@router.post("/companies/{company_id}/sales/{invoice_id}/returns", status_code=status.HTTP_201_CREATED)
+def create_sales_return(
+    company_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    payload: SalesReturnCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "cashier", "accountant"})
+    endpoint = f"POST:/companies/{company_id}/sales/{invoice_id}/returns"
+    request_hash = _idempotency_hash(payload) if idempotency_key else None
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        prior = db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.company_id == company_id,
+            IdempotencyRecord.user_id == user.id,
+            IdempotencyRecord.endpoint == endpoint,
+            IdempotencyRecord.key == idempotency_key,
+        ))
+        if prior is not None:
+            if prior.request_hash != request_hash:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
+            if prior.response_json is None:
+                raise HTTPException(status_code=409, detail="An identical request is still being processed")
+            return prior.response_json
+
+    invoice = db.scalar(select(SalesInvoice).where(
+        SalesInvoice.id == invoice_id,
+        SalesInvoice.company_id == company_id,
+    ).with_for_update())
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    quantities = defaultdict(int)
+    for line in payload.lines:
+        quantities[line.invoice_line_id] += line.quantity
+    invoice_lines = {}
+    for line_id in sorted(quantities, key=str):
+        invoice_line = db.scalar(select(SalesInvoiceLine).where(
+            SalesInvoiceLine.id == line_id,
+            SalesInvoiceLine.invoice_id == invoice_id,
+        ).with_for_update())
+        if invoice_line is None:
+            raise HTTPException(status_code=404, detail="An invoice line was not found")
+        already_returned = db.scalar(
+            select(func.coalesce(func.sum(SalesReturnLine.quantity), 0))
+            .join(SalesReturn, SalesReturn.id == SalesReturnLine.return_id)
+            .where(
+                SalesReturn.invoice_id == invoice_id,
+                SalesReturnLine.invoice_line_id == line_id,
+            )
+        ) or 0
+        if int(already_returned) + quantities[line_id] > invoice_line.quantity:
+            raise HTTPException(status_code=409, detail="Return quantity exceeds the unreturned sold quantity")
+        invoice_lines[line_id] = invoice_line
+
+    return_total = sum(
+        quantities[line_id] * invoice_lines[line_id].unit_price_minor
+        for line_id in quantities
+    )
+    cost_total = sum(
+        quantities[line_id] * invoice_lines[line_id].unit_cost_minor
+        for line_id in quantities
+    )
+    if return_total <= 0:
+        raise HTTPException(status_code=422, detail="A zero-value return cannot be refunded")
+    if return_total > invoice.total_minor:
+        raise HTTPException(status_code=409, detail="Return exceeds the remaining invoice value")
+
+    refunded = min(return_total, invoice.paid_minor)
+    returned = SalesReturn(
+        company_id=company_id,
+        invoice_id=invoice_id,
+        return_number=payload.return_number.strip(),
+        reason=payload.reason.strip(),
+        total_minor=return_total,
+        refunded_minor=refunded,
+        refund_method=payload.refund_method,
+        created_by=user.id,
+    )
+    db.add(returned)
+    db.flush()
+
+    for line_id, quantity in quantities.items():
+        invoice_line = invoice_lines[line_id]
+        product = db.scalar(select(Product).where(
+            Product.id == invoice_line.product_id,
+            Product.company_id == company_id,
+        ).with_for_update())
+        if product is None:
+            raise HTTPException(status_code=404, detail="Returned product was not found")
+        db.add(SalesReturnLine(
+            return_id=returned.id,
+            invoice_line_id=line_id,
+            product_id=invoice_line.product_id,
+            quantity=quantity,
+            unit_price_minor=invoice_line.unit_price_minor,
+            unit_cost_minor=invoice_line.unit_cost_minor,
+            line_total_minor=quantity * invoice_line.unit_price_minor,
+        ))
+        db.add(StockMovement(
+            company_id=company_id,
+            branch_id=invoice.branch_id,
+            warehouse_id=invoice.warehouse_id,
+            product_id=invoice_line.product_id,
+            quantity_delta=quantity,
+            movement_type="sale_return",
+            reference_id=returned.return_number,
+            created_by=user.id,
+        ))
+
+    invoice.total_minor -= return_total
+    invoice.paid_minor -= refunded
+    invoice.status = "paid" if invoice.total_minor == 0 or invoice.paid_minor == invoice.total_minor else (
+        "partial" if invoice.paid_minor > 0 else "unpaid"
+    )
+
+    accounts = ensure_default_chart(db, company_id)
+    refund_cash_account = accounts["SYS-CASH"] if payload.refund_method == "cash" else accounts["SYS-BANK"]
+    journal_lines = [(accounts["SYS-SALES-RETURNS"], return_total, 0)]
+    if refunded:
+        journal_lines.append((refund_cash_account, 0, refunded))
+    receivable_reduction = return_total - refunded
+    if receivable_reduction:
+        journal_lines.append((accounts["SYS-AR"], 0, receivable_reduction))
+    post_system_journal(
+        db, company_id=company_id, user_id=user.id,
+        entry_number=f"SYS-RETURN-{returned.id.hex}",
+        description=f"Sales return {returned.return_number}",
+        reference=returned.return_number,
+        lines=journal_lines,
+    )
+    if cost_total:
+        post_system_journal(
+            db, company_id=company_id, user_id=user.id,
+            entry_number=f"SYS-RETURN-COGS-{returned.id.hex}",
+            description=f"Inventory cost reversal for {returned.return_number}",
+            reference=returned.return_number,
+            lines=[
+                (accounts["SYS-INVENTORY"], cost_total, 0),
+                (accounts["SYS-COGS"], 0, cost_total),
+            ],
+        )
+
+    response = {
+        "id": str(returned.id),
+        "return_number": returned.return_number,
+        "invoice_id": str(invoice.id),
+        "total_minor": return_total,
+        "refunded_minor": refunded,
+        "receivable_reduction_minor": receivable_reduction,
+        "invoice_total_minor": invoice.total_minor,
+        "invoice_paid_minor": invoice.paid_minor,
+        "invoice_status": invoice.status,
+    }
+    if idempotency_key is not None:
+        db.add(IdempotencyRecord(
+            company_id=company_id, user_id=user.id, endpoint=endpoint,
+            key=idempotency_key, request_hash=request_hash, response_json=response,
+        ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key is not None:
+            prior = db.scalar(select(IdempotencyRecord).where(
+                IdempotencyRecord.company_id == company_id,
+                IdempotencyRecord.user_id == user.id,
+                IdempotencyRecord.endpoint == endpoint,
+                IdempotencyRecord.key == idempotency_key,
+            ))
+            if prior is not None and prior.request_hash == request_hash and prior.response_json is not None:
+                return prior.response_json
+            if prior is not None:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request") from None
+        raise HTTPException(status_code=409, detail="Return conflicts with an existing operation") from None
     return response
 
 
