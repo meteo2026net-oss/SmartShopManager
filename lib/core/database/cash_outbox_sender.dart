@@ -122,6 +122,19 @@ class CashOutboxSender {
             'cost_price_minor': _requiredInt(payload, 'costPriceMinor'),
           },
         );
+      case 'expense':
+        return _api.post(
+          '/api/v1/companies/${entry.companyId}/expenses',
+          idempotencyKey: entry.idempotencyKey,
+          body: {
+            'id': _requiredString(payload, 'id'),
+            'branch_id': payload['branchId'],
+            'category': _requiredString(payload, 'category'),
+            'description': _requiredString(payload, 'description'),
+            'amount_minor': _requiredInt(payload, 'amountMinor'),
+            'payment_method': _requiredString(payload, 'paymentMethod'),
+          },
+        );
       case 'cash_transaction':
         return _api.post(
           '/api/v1/companies/${entry.companyId}/cash/transactions',
