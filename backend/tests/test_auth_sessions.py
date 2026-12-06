@@ -85,3 +85,69 @@ def test_password_change_rotates_sessions_and_requires_current_password():
         json={"email": email, "password": new_password},
     )
     assert new_login.status_code == 200
+
+
+
+def test_registration_normalizes_identity_and_rejects_blank_names():
+    email = f"{uuid4()}@example.com"
+    invalid = client.post(
+        "/api/v1/auth/register",
+        json={
+            "display_name": "   ",
+            "email": email,
+            "password": "test-credential-2026-strong",
+            "company_name": "Valid Shop",
+            "base_currency": "gbp",
+        },
+    )
+    assert invalid.status_code == 422
+
+    registered = client.post(
+        "/api/v1/auth/register",
+        json={
+            "display_name": "  Normalized Owner  ",
+            "email": f"  {email.upper()}  ",
+            "password": "test-credential-2026-strong",
+            "company_name": "  Normalized Shop  ",
+            "base_currency": "gbp",
+        },
+    )
+    assert registered.status_code == 201, registered.text
+    headers = {"Authorization": f"Bearer {registered.json()['access_token']}"}
+    companies = client.get("/api/v1/companies", headers=headers)
+    assert companies.status_code == 200
+    assert companies.json()[0]["name"] == "Normalized Shop"
+    assert companies.json()[0]["base_currency"] == "GBP"
+
+    duplicate = client.post(
+        "/api/v1/auth/register",
+        json={
+            "display_name": "Another Owner",
+            "email": email,
+            "password": "test-credential-2026-strong",
+            "company_name": "Another Shop",
+            "base_currency": "GBP",
+        },
+    )
+    assert duplicate.status_code == 409
+
+
+def test_login_trims_and_normalizes_email_address():
+    email = f"{uuid4()}@example.com"
+    password = "test-credential-2026-strong"
+    registered = client.post(
+        "/api/v1/auth/register",
+        json={
+            "display_name": "Login Owner",
+            "email": email,
+            "password": password,
+            "company_name": "Login Shop",
+            "base_currency": "GBP",
+        },
+    )
+    assert registered.status_code == 201
+    login = client.post(
+        "/api/v1/auth/token",
+        json={"email": f"  {email.upper()}  ", "password": password},
+    )
+    assert login.status_code == 200, login.text
