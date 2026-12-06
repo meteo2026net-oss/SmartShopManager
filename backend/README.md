@@ -39,3 +39,15 @@ Company-scoped endpoints require `X-Company-ID`. Membership is checked on every 
 - Configure database backups and restore drills.
 - Add PostgreSQL row-level security before using shared database credentials in a multi-tenant production environment.
 - Do not expose database credentials or service secrets in Flutter.
+
+
+## Contacts API
+
+Company-scoped customer and supplier records are available through `/api/v1/contacts`.
+
+- `POST /api/v1/contacts`: create a customer, supplier, or shared contact.
+- `GET /api/v1/contacts?contact_type=customer`: list active records; shared (`both`) contacts are included in either filtered view.
+- `GET /api/v1/contacts?include_archived=true`: include archived records.
+- `POST /api/v1/contacts/{id}/archive`: soft-archive a contact without deleting transaction history.
+
+All routes require a bearer token and `X-Company-ID`. Membership is checked on every request, and PostgreSQL RLS is enabled for the contacts table. The `0002_contacts` Alembic migration follows `0001_initial`.
