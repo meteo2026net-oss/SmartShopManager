@@ -107,4 +107,35 @@ void main() {
     api.close();
   });
 
+  test('RemoteReportsRepository keeps branch summaries in separate cache entries', () async {
+    final saved = <String, Object>{};
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => http.Response(
+        jsonEncode({
+          'branch_id': request.url.queryParameters['branch_id'],
+          'sales_count': request.url.queryParameters['branch_id'] == 'branch-a' ? 4 : 9,
+        }),
+        200,
+      )),
+    );
+    final repository = RemoteReportsRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        saved[key] = payload;
+      },
+      cacheReader: (key) async => saved[key],
+    );
+
+    final first = await repository.summary('company-1', branchId: 'branch-a');
+    final second = await repository.summary('company-1', branchId: 'branch-b');
+
+    expect(first['sales_count'], 4);
+    expect(second['sales_count'], 9);
+    expect(saved.keys, hasLength(2));
+    expect(saved.keys.any((key) => key.contains('branch-a')), isTrue);
+    expect(saved.keys.any((key) => key.contains('branch-b')), isTrue);
+    api.close();
+  });
+
 }
