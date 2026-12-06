@@ -540,7 +540,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       quantity.dispose();
       if (result == null || !mounted) return;
       final returnNumber = 'RET-' + DateTime.now().microsecondsSinceEpoch.toString();
-      final response = await widget.repository.createSalesReturn(
+      await widget.repository.queueSalesReturn(
         widget.companyId,
         invoice['id'].toString(),
         returnNumber: returnNumber,
@@ -550,12 +550,11 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         quantity: int.parse(result['quantity']!),
       );
       if (mounted) {
-        _refresh();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'تم تسجيل المرتجع ' + returnNumber +
-              ' · المسترد ' + _money(response['refunded_minor']),
+              'حُفظ المرتجع ' + returnNumber +
+              ' في طابور المزامنة. ستتم معالجته عند توفر الاتصال.',
             ),
           ),
         );
