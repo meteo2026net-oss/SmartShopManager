@@ -71,7 +71,7 @@ class SyncOutboxRepository {
         prior['entity_type'] == entityType &&
         prior['entity_id'] == entityId &&
         prior['operation'] == operation &&
-        prior['payload_json'] == jsonEncode(payload);
+        prior['payload_json'] == _canonicalJson(payload);
     if (!sameOperation) {
       throw StateError(
         'Idempotency key is already assigned to a different operation',
@@ -152,36 +152,41 @@ class SyncOutboxRepository {
       throw ArgumentError.value(maxAttempts, 'maxAttempts');
     }
     final db = await _database.database;
-    final rows = await db.query(
-      'sync_outbox',
-      columns: ['attempt_count', 'state'],
-      where: "id = ? AND state = 'sending'",
-      whereArgs: [id],
-      limit: 1,
-    );
-    if (rows.isEmpty) {
-      throw StateError('Only a claimed operation can be failed');
-    }
-    final attempts = (rows.first['attempt_count'] as int) + 1;
-    final dead = attempts >= maxAttempts;
-    final delaySeconds = (1 << (attempts - 1)).clamp(2, 3600).toInt();
     final instant = (now ?? DateTime.now().toUtc()).toUtc();
     final timestamp = instant.toIso8601String();
     final errorText = error.toString();
-    await db.update(
-      'sync_outbox',
-      {
-        'attempt_count': attempts,
-        'state': dead ? 'dead' : 'retry',
-        'last_error': errorText.substring(0, errorText.length > 1000 ? 1000 : errorText.length),
-        'next_attempt_at': dead
-            ? null
-            : instant.add(Duration(seconds: delaySeconds)).toIso8601String(),
-        'updated_at': timestamp,
-      },
-      where: "id = ? AND state = 'sending'",
-      whereArgs: [id],
-    );
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'sync_outbox',
+        columns: ['attempt_count'],
+        where: "id = ? AND state = 'sending'",
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        throw StateError('Only a claimed operation can be failed');
+      }
+      final attempts = (rows.first['attempt_count'] as int) + 1;
+      final dead = attempts >= maxAttempts;
+      final delaySeconds = (1 << (attempts - 1)).clamp(2, 3600).toInt();
+      final changed = await txn.update(
+        'sync_outbox',
+        {
+          'attempt_count': attempts,
+          'state': dead ? 'dead' : 'retry',
+          'last_error': errorText.substring(0, errorText.length > 1000 ? 1000 : errorText.length),
+          'next_attempt_at': dead
+              ? null
+              : instant.add(Duration(seconds: delaySeconds)).toIso8601String(),
+          'updated_at': timestamp,
+        },
+        where: "id = ? AND state = 'sending'",
+        whereArgs: [id],
+      );
+      if (changed != 1) {
+        throw StateError('The claimed operation changed before its failure was recorded');
+      }
+    });
   }
 
   /// Requeues claims left behind by a process/device interruption.
