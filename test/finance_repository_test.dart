@@ -10,9 +10,14 @@ void main() {
   test('FinanceRepository caches cash accounts and serves them offline', () async {
     final mock = MockClient((request) async {
       expect(request.url.path, '/api/v1/companies/company-1/cash/accounts');
-      return http.Response(jsonEncode({'items': [
-        {'id': 'cash-account-1', 'name': 'Main till'}
-      ]}), 200);
+      return http.Response(
+        jsonEncode({
+          'items': [
+            {'id': 'cash-account-1', 'name': 'Main till'},
+          ],
+        }),
+        200,
+      );
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
     String? savedKey;
