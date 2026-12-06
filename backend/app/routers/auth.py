@@ -5,9 +5,11 @@ from sqlalchemy.orm import Session
 
 from ..accounting_service import ensure_default_chart
 from ..database import get_db
+from ..dependencies import get_current_user
 from ..models import Branch, Company, Membership, User, Warehouse
 from ..schemas import LoginRequest, RegisterRequest, TokenResponse
 from ..security import create_access_token, hash_password, verify_password
+from ..session_models import UserTokenVersion
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
@@ -41,5 +43,21 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse
     user = db.scalar(select(User).where(User.email == payload.email.lower()))
     if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
-    token, expires_in = create_access_token(user.id)
+    version_state = db.get(UserTokenVersion, user.id)
+    token_version = version_state.token_version if version_state is not None else 0
+    token, expires_in = create_access_token(user.id, token_version)
     return TokenResponse(access_token=token, expires_in=expires_in)
+
+
+@router.post("/revoke-sessions", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_sessions(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    version_state = db.get(UserTokenVersion, user.id)
+    if version_state is None:
+        version_state = UserTokenVersion(user_id=user.id, token_version=1)
+        db.add(version_state)
+    else:
+        version_state.token_version += 1
+    db.commit()
