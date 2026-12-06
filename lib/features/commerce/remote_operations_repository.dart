@@ -80,6 +80,20 @@ class RemoteOperationsRepository {
         'quantity': quantity,
       });
 
+
+  Future<List<Map<String, dynamic>>> stockMovements(
+    String companyId, {
+    String? warehouseId,
+    String? productId,
+  }) async {
+    final query = <String>['limit=100'];
+    if (warehouseId != null) query.add('warehouse_id=$warehouseId');
+    if (productId != null) query.add('product_id=$productId');
+    return _list(await _api.get(
+      '/api/v1/companies/$companyId/stock/movements?${query.join('&')}',
+    ));
+  }
+
   Future<List<Map<String, dynamic>>> sales(String companyId) async =>
       _list(await _api.get('/api/v1/companies/$companyId/sales'));
 
