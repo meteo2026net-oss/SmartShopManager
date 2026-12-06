@@ -1,3 +1,5 @@
+// ignore_for_file: require_trailing_commas
+
 import '../../core/network/api_client.dart';
 
 class AuthRepository {
