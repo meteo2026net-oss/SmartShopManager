@@ -468,7 +468,6 @@ void main() {
     api.close();
   });
 
-}
 
   test('RemoteOperationsRepository queues purchase order with stable IDs', () async {
     final outbox = _RecordingOutbox();
@@ -515,6 +514,8 @@ void main() {
     expect(syncCalls, 1);
     api.close();
   });
+
+}
 
 class _RecordingOutbox implements SyncOutboxRepository {
   int calls = 0;
