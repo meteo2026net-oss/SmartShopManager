@@ -1,0 +1,112 @@
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import get_db
+from app.dependencies import get_current_user, require_company_membership
+from app.models import Branch, Company, Membership, Product, User
+from app.schemas import BranchCreate, BranchResponse, CompanyResponse, LoginRequest, ProductCreate, ProductResponse, TokenResponse, UserResponse, WorkspaceCreate
+from app.security import create_access_token, hash_password, verify_password
+
+app = FastAPI(title="SmartShopManager API", version="0.1.0", docs_url="/docs" if settings.app_env != "production" else None)
+app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins, allow_credentials=True, allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type", "X-Company-ID"])
+
+
+@app.get("/health/live")
+def live():
+    return {"status": "ok", "service": "smartshopmanager-api"}
+
+
+@app.get("/health/ready")
+def ready(db: Session = Depends(get_db)):
+    from sqlalchemy import text
+    db.execute(text("SELECT 1"))
+    return {"status": "ready", "database": "connected"}
+
+
+@app.post(settings.api_v1_prefix + "/auth/register-workspace", response_model=TokenResponse, status_code=201)
+def register_workspace(payload: WorkspaceCreate, db: Session = Depends(get_db)):
+    email = payload.email.lower()
+    if db.query(User).filter_by(email=email).first():
+        raise HTTPException(status_code=409, detail="Email is already registered")
+    currency = payload.currency_code.upper()
+    if not currency.isalpha():
+        raise HTTPException(status_code=422, detail="Currency code must contain three letters")
+    user = User(email=email, full_name=payload.full_name.strip(), password_hash=hash_password(payload.password))
+    company = Company(name=payload.company_name.strip(), base_currency=currency)
+    db.add_all([user, company])
+    db.flush()
+    db.add(Membership(user_id=user.id, company_id=company.id, role="owner"))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Workspace could not be created") from None
+    token, expires = create_access_token(user.id)
+    return TokenResponse(access_token=token, expires_in=expires)
+
+
+@app.post(settings.api_v1_prefix + "/auth/login", response_model=TokenResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    user = db.query(User).filter_by(email=payload.email.lower()).first()
+    if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
+    token, expires = create_access_token(user.id)
+    return TokenResponse(access_token=token, expires_in=expires)
+
+
+@app.get(settings.api_v1_prefix + "/auth/me", response_model=UserResponse)
+def me(user: User = Depends(get_current_user)):
+    return user
+
+
+@app.get(settings.api_v1_prefix + "/companies", response_model=list[CompanyResponse])
+def list_companies(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.query(Company, Membership.role).join(Membership, Membership.company_id == Company.id).filter(Membership.user_id == user.id).all()
+    return [CompanyResponse(id=company.id, name=company.name, base_currency=company.base_currency, role=role) for company, role in rows]
+
+
+@app.post(settings.api_v1_prefix + "/branches", response_model=BranchResponse, status_code=201)
+def create_branch(payload: BranchCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    branch = Branch(company_id=company_id, name=payload.name.strip(), code=payload.code.strip().upper())
+    db.add(branch)
+    try:
+        db.commit()
+        db.refresh(branch)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Branch code already exists in this company") from None
+    return branch
+
+
+@app.get(settings.api_v1_prefix + "/branches", response_model=list[BranchResponse])
+def list_branches(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, _ = scope
+    return db.query(Branch).filter_by(company_id=company_id).order_by(Branch.name).all()
+
+
+@app.post(settings.api_v1_prefix + "/products", response_model=ProductResponse, status_code=201)
+def create_product(payload: ProductCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "inventory"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    product = Product(company_id=company_id, **payload.model_dump())
+    db.add(product)
+    try:
+        db.commit()
+        db.refresh(product)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="SKU already exists in this company") from None
+    return product
+
+
+@app.get(settings.api_v1_prefix + "/products", response_model=list[ProductResponse])
+def list_products(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, _ = scope
+    return db.query(Product).filter_by(company_id=company_id, is_active=True).order_by(Product.name).all()
