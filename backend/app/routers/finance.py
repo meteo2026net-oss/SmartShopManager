@@ -19,6 +19,7 @@ router = APIRouter(tags=["cash management"])
 
 
 class CashAccountCreate(BaseModel):
+    id: uuid.UUID | None = None
     branch_id: uuid.UUID
     name: str = Field(min_length=2, max_length=160)
     account_type: str = Field(pattern="^(cash|bank)$")
@@ -108,6 +109,7 @@ def create_cash_account(
     if branch is None:
         raise HTTPException(status_code=404, detail="Branch not found")
     account = CashAccount(
+        id=payload.id or uuid.uuid4(),
         company_id=company_id, branch_id=branch.id, name=payload.name.strip(),
         account_type=payload.account_type, currency_code=payload.currency_code.upper(),
         opening_balance_minor=payload.opening_balance_minor, created_by=user.id,
