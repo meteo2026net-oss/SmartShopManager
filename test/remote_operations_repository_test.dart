@@ -46,3 +46,25 @@ void main() {
     api.close();
   });
 }
+
+  test('RemoteOperationsRepository creates a branch-scoped warehouse', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/warehouses');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['branch_id'], 'branch-2');
+      expect(body['name'], 'Overflow store');
+      expect(body['code'], 'OVERFLOW');
+      return http.Response(jsonEncode({'id': 'warehouse-2'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+    final result = await repository.createWarehouse(
+      'company-1',
+      branchId: 'branch-2',
+      name: 'Overflow store',
+      code: 'OVERFLOW',
+    );
+    expect(result['id'], 'warehouse-2');
+    api.close();
+  });
