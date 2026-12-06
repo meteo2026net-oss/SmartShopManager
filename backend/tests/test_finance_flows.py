@@ -253,3 +253,69 @@ def test_cash_inputs_reject_whitespace_and_normalize_currency_and_optional_text(
     assert row["currency_code"] == "GBP"
     assert row["reference"] is None
     assert row["notes"] == "received at counter"
+
+
+
+def test_cash_transaction_listing_supports_account_direction_and_pagination():
+    headers, company_id, branch_id = workspace()
+    base_url = f"/api/v1/companies/{company_id}/cash"
+    account_ids = []
+    for name in ("Till A", "Till B"):
+        response = client.post(
+            f"{base_url}/accounts",
+            headers=headers,
+            json={
+                "branch_id": branch_id,
+                "name": name,
+                "account_type": "cash",
+                "currency_code": "GBP",
+                "opening_balance_minor": 0,
+            },
+        )
+        assert response.status_code == 201, response.text
+        account_ids.append(response.json()["id"])
+
+    def add_movement(account_id, direction, category, amount):
+        response = client.post(
+            f"{base_url}/transactions",
+            headers=headers,
+            json={
+                "account_id": account_id,
+                "direction": direction,
+                "category": category,
+                "amount_minor": amount,
+                "currency_code": "GBP",
+            },
+        )
+        assert response.status_code == 201, response.text
+
+    add_movement(account_ids[0], "in", "sale-one", 100)
+    add_movement(account_ids[0], "out", "expense", 20)
+    add_movement(account_ids[1], "in", "sale-two", 200)
+
+    all_rows = client.get(f"{base_url}/transactions", headers=headers)
+    assert all_rows.status_code == 200, all_rows.text
+    assert len(all_rows.json()) == 3
+
+    first_page = client.get(
+        f"{base_url}/transactions?limit=2&offset=0", headers=headers
+    )
+    second_page = client.get(
+        f"{base_url}/transactions?limit=2&offset=2", headers=headers
+    )
+    assert len(first_page.json()) == 2
+    assert len(second_page.json()) == 1
+    assert first_page.json()[0]["id"] != second_page.json()[0]["id"]
+
+    account_incoming = client.get(
+        f"{base_url}/transactions?account_id={account_ids[0]}&direction=in",
+        headers=headers,
+    )
+    assert account_incoming.status_code == 200
+    assert len(account_incoming.json()) == 1
+    assert account_incoming.json()[0]["category"] == "sale-one"
+
+    invalid_direction = client.get(
+        f"{base_url}/transactions?direction=sideways", headers=headers
+    )
+    assert invalid_direction.status_code == 422
