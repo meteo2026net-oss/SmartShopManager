@@ -32,7 +32,7 @@ class CommerceRepository {
       'lines': lines,
       'initial_payment_minor': initialPaymentMinor,
       'payment_method': paymentMethod,
-    });
+    },);
   }
 
   Future<Map<String, dynamic>> addPayment(
@@ -71,7 +71,7 @@ class CommerceRepository {
       'order_number': orderNumber,
       'supplier_name': supplierName,
       'lines': lines,
-    });
+    },);
   }
 
   Future<Map<String, dynamic>> receivePurchase(
@@ -105,7 +105,7 @@ class CommerceRepository {
       'description': description,
       'amount_minor': amountMinor,
       'payment_method': paymentMethod,
-    });
+    },);
   }
 
   List<Map<String, dynamic>> _items(Map<String, dynamic> response) {
