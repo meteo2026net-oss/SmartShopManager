@@ -20,6 +20,8 @@ class ApiClient {
   Future<Map<String, dynamic>> get(String path) => _send('GET', path);
   Future<Map<String, dynamic>> post(String path, {Map<String, dynamic>? body}) =>
       _send('POST', path, body: body);
+  Future<Map<String, dynamic>> patch(String path, {Map<String, dynamic>? body}) =>
+      _send('PATCH', path, body: body);
 
   Future<Map<String, dynamic>> _send(
     String method,
@@ -33,9 +35,13 @@ class ApiClient {
       headers['Authorization'] = 'Bearer $token';
     }
     final uri = _baseUri.resolve(path);
-    final request = method == 'GET'
-        ? _client.get(uri, headers: headers)
-        : _client.post(uri, headers: headers, body: jsonEncode(body ?? const {}));
+    final encodedBody = body == null ? null : jsonEncode(body);
+    final request = switch (method) {
+      'GET' => _client.get(uri, headers: headers),
+      'POST' => _client.post(uri, headers: headers, body: encodedBody ?? '{}'),
+      'PATCH' => _client.patch(uri, headers: headers, body: encodedBody ?? '{}'),
+      _ => throw ArgumentError.value(method, 'method', 'Unsupported HTTP method'),
+    };
     final response = await request.timeout(const Duration(seconds: 20));
     final decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
