@@ -74,7 +74,9 @@ class RemoteOperationsRepository {
     required String destinationWarehouseId,
     required String productId,
     required int quantity,
-  }) => _api.post('/api/v1/companies/$companyId/stock/transfers', body: {
+    String? idempotencyKey,
+  }) => _api.post('/api/v1/companies/$companyId/stock/transfers',
+      idempotencyKey: idempotencyKey, body: {
         'branch_id': branchId,
         'source_warehouse_id': sourceWarehouseId,
         'destination_warehouse_id': destinationWarehouseId,
