@@ -49,6 +49,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       widget.repository.stock(widget.companyId),
       widget.repository.allWarehouses(widget.companyId),
       widget.repository.stockMovements(widget.companyId),
+      widget.repository.pendingPaymentTotals(widget.companyId),
     ]);
     return _OperationsData(
       branches: values[0],
@@ -58,6 +59,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       stock: values[4],
       warehouses: values[5],
       movements: values[6],
+      pendingPaymentTotals: values[7],
     );
   }
 
@@ -258,10 +260,13 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     }
   }
 
-  Future<void> _collectPayment(Map<String, dynamic> invoice) async {
+  Future<void> _collectPayment(
+    Map<String, dynamic> invoice, {
+    required int pendingAmount,
+  }) async {
     final total = (invoice['total_minor'] as num? ?? 0).toInt();
     final paid = (invoice['paid_minor'] as num? ?? 0).toInt();
-    final outstanding = total - paid;
+    final outstanding = total - paid - pendingAmount;
     if (outstanding <= 0) return;
     final amount = TextEditingController(text: outstanding.toString());
     final reference = TextEditingController();
@@ -276,7 +281,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('المتبقي: ' + _money(outstanding)),
+                Text('المتبقي بعد احتساب الدفعات المعلقة: ' + _money(outstanding)),
                 TextField(
                   controller: amount,
                   keyboardType: TextInputType.number,
@@ -331,6 +336,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         reference: result['reference']!.isEmpty ? null : result['reference'],
       );
       if (mounted) {
+        _refresh();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('تم حفظ الدفعة محلياً وستتم مزامنتها تلقائياً عند توفر الاتصال'),
@@ -434,14 +440,25 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
                   (row['customer_name'] ?? 'عميل نقدي').toString() +
                   ' · ' + row['status'].toString() +
                   ' · مدفوع ' + _money(row['paid_minor']) +
-                  ' من ' + _money(row['total_minor']),
+                  ' من ' + _money(row['total_minor']) +
+                  ((data.pendingPaymentTotals[row['id'].toString()] ?? 0) > 0
+                      ? ' · بانتظار المزامنة ' +
+                          _money(data.pendingPaymentTotals[row['id'].toString()])
+                      : ''),
                 ),
                 isThreeLine: true,
                 trailing: row['status'] == 'paid'
                     ? Text(_money(row['total_minor']))
                     : IconButton(
                         tooltip: 'تحصيل دفعة',
-                        onPressed: () => _collectPayment(row),
+                        onPressed: (row['total_minor'] as num).toInt() -
+                                    (row['paid_minor'] as num).toInt() -
+                                    (data.pendingPaymentTotals[row['id'].toString()] ?? 0) <= 0
+                            ? null
+                            : () => _collectPayment(
+                                  row,
+                                  pendingAmount: data.pendingPaymentTotals[row['id'].toString()] ?? 0,
+                                ),
                         icon: const Icon(Icons.payments_outlined),
                       ),
               ),
@@ -915,6 +932,7 @@ class _OperationsData {
     required this.stock,
     required this.warehouses,
     required this.movements,
+    required this.pendingPaymentTotals,
   });
 
   final List<Map<String, dynamic>> branches;
@@ -924,6 +942,7 @@ class _OperationsData {
   final List<Map<String, dynamic>> stock;
   final List<Map<String, dynamic>> warehouses;
   final List<Map<String, dynamic>> movements;
+  final Map<String, int> pendingPaymentTotals;
 }
 
 class _OperationDraft {
