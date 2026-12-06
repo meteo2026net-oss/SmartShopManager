@@ -24,6 +24,58 @@ SyncOutboxEntry entry({
 );
 
 void main() {
+  test('sale sender maps full invoice and preserves client IDs', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/sales');
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'id': 'local-sale-1',
+        'branch_id': 'branch-1',
+        'warehouse_id': 'warehouse-1',
+        'invoice_number': 'INV-LOCAL-1',
+        'discount_minor': 100,
+        'initial_payment_minor': 500,
+        'payment_method': 'cash',
+        'lines': [
+          {
+            'id': 'local-sale-line-1',
+            'product_id': 'local-product-1',
+            'quantity': 2,
+            'unit_price_minor': 600,
+          },
+        ],
+      });
+      return http.Response(jsonEncode({'id': 'local-sale-1'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final sender = CashOutboxSender(api);
+    final result = await sender(
+      entry(
+        entityType: 'sale',
+        payload: {
+          'id': 'local-sale-1',
+          'branchId': 'branch-1',
+          'warehouseId': 'warehouse-1',
+          'invoiceNumber': 'INV-LOCAL-1',
+          'discountMinor': 100,
+          'initialPaymentMinor': 500,
+          'paymentMethod': 'cash',
+          'lines': [
+            {
+              'id': 'local-sale-line-1',
+              'productId': 'local-product-1',
+              'quantity': 2,
+              'unitPriceMinor': 600,
+            },
+          ],
+        },
+      ),
+    );
+    expect(result['id'], 'local-sale-1');
+    api.close();
+  });
+
   test('cash account sender maps local payload and forwards idempotency key', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
