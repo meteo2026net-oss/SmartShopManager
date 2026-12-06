@@ -26,6 +26,8 @@ This is the first central API foundation for the Flutter client.
 - `GET/POST /api/v1/companies/{company_id}/accounting/journal` — immutable posted double-entry journals; debit and credit totals must match.
 - `GET /api/v1/companies/{company_id}/accounting/trial-balance` — account totals and debit/credit balance check.
 - `POST /api/v1/companies/{company_id}/accounting/journal/{entry_id}/reverse` — creates one immutable reversing entry; an original entry can be reversed only once.
+- Stock adjustment and warehouse transfer lifecycle routes, including approval, dispatch, partial/full receipt, cancellation and event history.
+- Cash account and transaction routes with idempotency protection; automatic balanced postings exist for selected sales, payment, purchase receipt and expense flows.
 
 ## Local development
 
@@ -46,7 +48,7 @@ Copy `.env.example` to `.env`, generate a unique URL-safe database password and 
 docker compose up --build -d
 ```
 
-The container applies all unapplied, ordered SQL migrations before starting the API. Migration versions are recorded in `schema_migrations`. PostgreSQL is not published to the host; only the API port is published, bound to loopback for a reverse proxy. The API retains outbound connectivity for future provider integrations.
+The container applies all unapplied, ordered SQL migrations before starting the API. Migration versions are recorded in `schema_migrations`. The current ordered migration set is maintained in the repository and verified by the PostgreSQL CI job. PostgreSQL is not published to the host; only the API port is published, bound to loopback for a reverse proxy. The API retains outbound connectivity for future provider integrations.
 
 ## Security boundaries
 
@@ -59,4 +61,6 @@ The container applies all unapplied, ordered SQL migrations before starting the 
 
 ## Current limitations
 
-This is an initial backend foundation, not a production release. Refresh-token rotation, password reset/email verification, rate limiting, audit trails, idempotency keys, refresh-token rotation, password reset/email verification, rate limiting, audit trails, idempotency keys, cash reconciliation, Google Drive OAuth and migration rollback are still pending. The ledger supports manually posted balanced entries and a trial balance; automated postings from sales, purchases, cash movements and expenses, period close and formal reconciliation remain outstanding. Review and run all tests before deployment.
+This is an advanced development build, not a production release. Offline sync is partial: selected create/payment/receipt/adjustment operations use a durable local outbox with stable idempotency keys, while full two-way synchronization, remote change pull, multi-device conflict resolution and several remaining mutation types are not complete. The accounting foundation includes balanced journals, trial balance, reversal entries and automatic postings for selected business events; cash reconciliation, period close and user-directed account classification still need completion. Refresh-token rotation, password reset/email verification, comprehensive rate limiting and operational audit trails remain open. The app has a successful CI-built Android Release APK artifact, but production API deployment, production secrets, device acceptance, final signing and store release are not complete. Google Drive OAuth and tested backup/restore also remain pending.
+
+Review the roadmap and the latest CI run before treating any feature or release gate as complete.
