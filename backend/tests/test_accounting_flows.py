@@ -231,3 +231,68 @@ def test_journal_detail_returns_lines_and_is_tenant_scoped():
         headers=headers,
     )
     assert hidden.status_code == 404
+
+
+def test_accounting_period_can_be_closed_once_and_blocks_new_journals():
+    from datetime import date
+
+    headers, company_id = create_workspace()
+    today = date.today()
+    start = today.replace(day=1)
+    close = client.post(
+        f"/api/v1/companies/{company_id}/accounting/periods/close",
+        headers=headers,
+        json={"starts_on": start.isoformat(), "ends_on": today.isoformat(), "reason": "Month-end close"},
+    )
+    assert close.status_code == 201, close.text
+    assert close.json()["status"] == "closed"
+
+    listing = client.get(
+        f"/api/v1/companies/{company_id}/accounting/periods",
+        headers=headers,
+    )
+    assert listing.status_code == 200
+    assert listing.json()["items"][0]["id"] == close.json()["id"]
+
+    repeated = client.post(
+        f"/api/v1/companies/{company_id}/accounting/periods/close",
+        headers=headers,
+        json={"starts_on": start.isoformat(), "ends_on": today.isoformat(), "reason": "Duplicate close"},
+    )
+    assert repeated.status_code == 409
+
+    cash = create_account(headers, company_id, "1000", "asset")
+    revenue = create_account(headers, company_id, "4000", "revenue")
+    blocked = client.post(
+        f"/api/v1/companies/{company_id}/accounting/journal",
+        headers=headers,
+        json={
+            "entry_number": "JE-CLOSED-PERIOD",
+            "description": "Must be rejected",
+            "lines": [
+                {"account_id": cash, "debit_minor": 100, "credit_minor": 0},
+                {"account_id": revenue, "debit_minor": 0, "credit_minor": 100},
+            ],
+        },
+    )
+    assert blocked.status_code == 409
+
+
+def test_accounting_period_rejects_future_end_and_cross_company_access():
+    from datetime import date, timedelta
+
+    headers, company_id = create_workspace()
+    future = date.today() + timedelta(days=1)
+    invalid = client.post(
+        f"/api/v1/companies/{company_id}/accounting/periods/close",
+        headers=headers,
+        json={"starts_on": date.today().isoformat(), "ends_on": future.isoformat(), "reason": "Future close"},
+    )
+    assert invalid.status_code == 422
+
+    _, other_company = create_workspace()
+    hidden = client.get(
+        f"/api/v1/companies/{other_company}/accounting/periods",
+        headers=headers,
+    )
+    assert hidden.status_code == 404

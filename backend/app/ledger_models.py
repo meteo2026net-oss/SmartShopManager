@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -52,3 +52,18 @@ class JournalEntryLine(Base):
     description: Mapped[str | None] = mapped_column(String(240))
     debit_minor: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     credit_minor: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+
+
+class AccountingPeriod(Base):
+    __tablename__ = "accounting_periods"
+    __table_args__ = (
+        UniqueConstraint("company_id", "starts_on", "ends_on", name="uq_accounting_period_company_range"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    starts_on: Mapped[object] = mapped_column(Date, nullable=False)
+    ends_on: Mapped[object] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="closed", nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    closed_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

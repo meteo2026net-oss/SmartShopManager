@@ -149,4 +149,40 @@ void main() {
     api.close();
   });
 
+
+  test('AccountingRepository closes period and lists closed periods', () async {
+    var count = 0;
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async {
+        count++;
+        if (request.method == 'POST') {
+          expect(request.url.path, '/api/v1/companies/company-1/accounting/periods/close');
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['starts_on'], '2026-12-01');
+          expect(body['ends_on'], '2026-12-07');
+          expect(body['reason'], 'Month end');
+          return http.Response(jsonEncode({'id': 'period-1', 'status': 'closed'}), 201);
+        }
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/v1/companies/company-1/accounting/periods');
+        return http.Response(jsonEncode({'items': [
+          {'id': 'period-1', 'status': 'closed'},
+        ]}), 200);
+      }),
+    );
+    final repository = AccountingRepository(api);
+    final closed = await repository.closeAccountingPeriod(
+      'company-1',
+      startsOn: '2026-12-01',
+      endsOn: '2026-12-07',
+      reason: ' Month end ',
+    );
+    expect(closed['status'], 'closed');
+    final periods = await repository.accountingPeriods('company-1');
+    expect(periods.single['id'], 'period-1');
+    expect(count, 2);
+    api.close();
+  });
+
 }

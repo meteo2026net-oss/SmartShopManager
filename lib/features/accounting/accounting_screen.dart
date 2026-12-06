@@ -46,6 +46,67 @@ class _AccountingScreenState extends State<AccountingScreen> {
 
   void _refresh() => setState(() => _future = _load());
 
+  Future<void> _closeCurrentPeriod() async {
+    final today = DateTime.now();
+    final startsOn = DateTime(today.year, today.month, 1);
+    final dateText = (DateTime value) =>
+        '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+    final reason = TextEditingController();
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: widgets.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('إغلاق الفترة المحاسبية'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('سيتم إغلاق الفترة من ${dateText(startsOn)} حتى ${dateText(today)} ومنع ترحيل قيود جديدة خلالها.'),
+              TextField(
+                controller: reason,
+                maxLength: 500,
+                decoration: const InputDecoration(labelText: 'سبب الإغلاق'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, reason.text.trim().length >= 3),
+              child: const Text('تأكيد الإغلاق'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final closeReason = reason.text.trim();
+    reason.dispose();
+    if (accepted != true || closeReason.length < 3 || !mounted) return;
+    try {
+      await widget.repository.closeAccountingPeriod(
+        widget.companyId,
+        startsOn: dateText(startsOn),
+        endsOn: dateText(today),
+        reason: closeReason,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم إغلاق الفترة المحاسبية حتى اليوم')),
+        );
+        _refresh();
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر إغلاق الفترة: ' + error.toString())),
+        );
+      }
+    }
+  }
+
   String _money(dynamic minor) => NumberFormat.currency(name: widget.currencyCode)
       .format((minor as num? ?? 0).toDouble() / 100);
 
@@ -56,6 +117,11 @@ class _AccountingScreenState extends State<AccountingScreen> {
           appBar: AppBar(
             title: const Text('المحاسبة'),
             actions: [
+              IconButton(
+                tooltip: 'إغلاق الفترة حتى اليوم',
+                onPressed: _closeCurrentPeriod,
+                icon: const Icon(Icons.lock_clock_outlined),
+              ),
               IconButton(
                 onPressed: _refresh,
                 icon: const Icon(Icons.refresh),

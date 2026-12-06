@@ -1,4 +1,5 @@
 import uuid
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..accounting_service import ensure_default_chart
 from ..database import get_db
 from ..dependencies import get_current_user, require_company_membership
-from ..ledger_models import JournalEntry, JournalEntryLine, LedgerAccount
+from ..ledger_models import AccountingPeriod, JournalEntry, JournalEntryLine, LedgerAccount
 from ..models import Company, User
 
 router = APIRouter(tags=["accounting"])
@@ -51,6 +52,25 @@ class JournalReverseInput(BaseModel):
         if isinstance(value, str):
             value = value.strip()
         return value
+
+
+class AccountingPeriodClose(BaseModel):
+    starts_on: date
+    ends_on: date
+    reason: str = Field(min_length=3, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def trim_reason(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def valid_range(self):
+        if self.starts_on > self.ends_on:
+            raise ValueError("Period start must not be after its end")
+        if self.ends_on > datetime.now(timezone.utc).date():
+            raise ValueError("Future accounting periods cannot be closed")
+        return self
 
 
 class JournalEntryCreate(BaseModel):
@@ -136,9 +156,18 @@ def list_journal_entries(company_id: uuid.UUID, user: User = Depends(get_current
 def post_journal_entry(company_id: uuid.UUID, payload: JournalEntryCreate,
                        user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_company_membership(company_id, user, db, {"owner", "admin", "accountant"})
-    company = db.scalar(select(Company).where(Company.id == company_id, Company.is_active.is_(True)))
+    company = db.scalar(select(Company).where(Company.id == company_id, Company.is_active.is_(True)).with_for_update())
     if company is None:
         raise HTTPException(status_code=404, detail="Company not found")
+    posting_day = datetime.now(timezone.utc).date()
+    closed_period = db.scalar(select(AccountingPeriod.id).where(
+        AccountingPeriod.company_id == company_id,
+        AccountingPeriod.status == "closed",
+        AccountingPeriod.starts_on <= posting_day,
+        AccountingPeriod.ends_on >= posting_day,
+    ))
+    if closed_period is not None:
+        raise HTTPException(status_code=409, detail="Accounting period is closed")
     account_ids = {line.account_id for line in payload.lines}
     accounts = db.scalars(select(LedgerAccount).where(
         LedgerAccount.company_id == company_id,
@@ -294,4 +323,86 @@ def reverse_journal_entry(company_id: uuid.UUID, entry_id: uuid.UUID, payload: J
         "status": reversal.status,
         "total_debit_minor": reversal.total_debit_minor,
         "total_credit_minor": reversal.total_credit_minor,
+    }
+
+
+@router.get("/companies/{company_id}/accounting/periods")
+def list_accounting_periods(company_id: uuid.UUID,
+                            user: User = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db)
+    rows = db.scalars(
+        select(AccountingPeriod).where(AccountingPeriod.company_id == company_id)
+        .order_by(AccountingPeriod.starts_on.desc(), AccountingPeriod.ends_on.desc())
+        .limit(100)
+    ).all()
+    return {"items": [{
+        "id": str(row.id),
+        "starts_on": row.starts_on.isoformat(),
+        "ends_on": row.ends_on.isoformat(),
+        "status": row.status,
+        "reason": row.reason,
+        "closed_at": row.closed_at.isoformat(),
+    } for row in rows]}
+
+
+@router.post("/companies/{company_id}/accounting/periods/close", status_code=status.HTTP_201_CREATED)
+def close_accounting_period(company_id: uuid.UUID, payload: AccountingPeriodClose,
+                            user: User = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db, {"owner", "admin", "accountant"})
+    company = db.scalar(
+        select(Company).where(Company.id == company_id, Company.is_active.is_(True))
+        .with_for_update()
+    )
+    if company is None:
+        raise HTTPException(status_code=404, detail="Company not found")
+    overlap = db.scalar(select(AccountingPeriod.id).where(
+        AccountingPeriod.company_id == company_id,
+        AccountingPeriod.status == "closed",
+        AccountingPeriod.starts_on <= payload.ends_on,
+        AccountingPeriod.ends_on >= payload.starts_on,
+    ))
+    if overlap is not None:
+        raise HTTPException(status_code=409, detail="Accounting period overlaps an already closed period")
+    debit = db.scalar(
+        select(func.coalesce(func.sum(JournalEntry.total_debit_minor), 0)).where(
+            JournalEntry.company_id == company_id,
+            JournalEntry.status == "posted",
+            JournalEntry.posted_at >= datetime.combine(payload.starts_on, datetime.min.time(), tzinfo=timezone.utc),
+            JournalEntry.posted_at < datetime.combine(payload.ends_on.fromordinal(payload.ends_on.toordinal() + 1), datetime.min.time(), tzinfo=timezone.utc),
+        )
+    )
+    credit = db.scalar(
+        select(func.coalesce(func.sum(JournalEntry.total_credit_minor), 0)).where(
+            JournalEntry.company_id == company_id,
+            JournalEntry.status == "posted",
+            JournalEntry.posted_at >= datetime.combine(payload.starts_on, datetime.min.time(), tzinfo=timezone.utc),
+            JournalEntry.posted_at < datetime.combine(payload.ends_on.fromordinal(payload.ends_on.toordinal() + 1), datetime.min.time(), tzinfo=timezone.utc),
+        )
+    )
+    if debit != credit:
+        raise HTTPException(status_code=409, detail="Accounting period is not balanced")
+    period = AccountingPeriod(
+        company_id=company_id,
+        starts_on=payload.starts_on,
+        ends_on=payload.ends_on,
+        reason=payload.reason,
+        status="closed",
+        closed_by=user.id,
+    )
+    db.add(period)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Accounting period is already closed") from None
+    db.refresh(period)
+    return {
+        "id": str(period.id),
+        "starts_on": period.starts_on.isoformat(),
+        "ends_on": period.ends_on.isoformat(),
+        "status": period.status,
+        "reason": period.reason,
+        "closed_at": period.closed_at.isoformat(),
     }

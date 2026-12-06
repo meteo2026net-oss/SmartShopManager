@@ -74,6 +74,27 @@ class AccountingRepository {
     );
   }
 
+  Future<List<Map<String, dynamic>>> accountingPeriods(String companyId) async {
+    final response = await _api.get('/api/v1/companies/$companyId/accounting/periods');
+    return _items(response);
+  }
+
+  Future<Map<String, dynamic>> closeAccountingPeriod(
+    String companyId, {
+    required String startsOn,
+    required String endsOn,
+    required String reason,
+  }) {
+    return _api.post(
+      '/api/v1/companies/$companyId/accounting/periods/close',
+      body: {
+        'starts_on': startsOn,
+        'ends_on': endsOn,
+        'reason': reason.trim(),
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> trialBalance(String companyId) {
     return _api.get('/api/v1/companies/$companyId/accounting/trial-balance');
   }
