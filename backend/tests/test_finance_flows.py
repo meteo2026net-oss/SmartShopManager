@@ -390,7 +390,7 @@ def test_bank_reconciliation_rejects_cash_accounts_and_foreign_ledger_accounts()
         "currency_code": "GBP", "opening_balance_minor": 0,
     })
     bank_movement = client.post(f"{base}/cash/transactions", headers=headers, json={
-        "account_id": bank.json()["id"], "direction": "out", "category": "test payment",
+        "account_id": bank.json()["id"], "direction": "in", "category": "test payment",
         "amount_minor": 100, "currency_code": "GBP",
     })
     foreign_response = client.post(
