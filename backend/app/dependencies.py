@@ -1,6 +1,7 @@
 import jwt
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -27,4 +28,6 @@ def require_company_membership(company_id: str = Header(alias="X-Company-ID"), u
     membership = db.query(Membership).filter_by(company_id=company_id, user_id=user.id).first()
     if membership is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No access to this company")
+    # Transaction-local context is consumed by PostgreSQL RLS policies.
+    db.execute(text("SELECT set_config('app.current_company_id', :company_id, true)"), {"company_id": company_id})
     return user, company_id, membership.role
