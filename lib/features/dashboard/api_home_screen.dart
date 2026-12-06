@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
 import '../contacts/api_contacts_screen.dart';
+import '../cash/api_cash_screen.dart';
 import '../inventory/api_inventory_screen.dart';
 import '../sales/api_sales_screen.dart';
 
@@ -118,6 +119,22 @@ class _ApiHomeScreenState extends State<ApiHomeScreen> {
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => ApiInventoryScreen(api: widget.api, companyId: widget.company['id'] as String),
+                )),
+              )),
+              const SizedBox(height: 16),
+              Text('الصناديق والمدفوعات', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Card(child: ListTile(
+                leading: const Icon(Icons.account_balance_wallet_outlined),
+                title: const Text('إدارة الصناديق والمدفوعات'),
+                subtitle: const Text('حركات القبض والصرف وأرصدة العملاء'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => ApiCashScreen(
+                    api: widget.api,
+                    companyId: widget.company['id'] as String,
+                    currencyCode: widget.company['base_currency']?.toString() ?? 'USD',
+                  ),
                 )),
               )),
               const SizedBox(height: 16),
