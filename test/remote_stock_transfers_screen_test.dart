@@ -14,7 +14,7 @@ void main() {
         request.url.path,
         '/api/v1/companies/company-1/stock/transfers/lifecycle',
       );
-      return http.Response('[]', 200);
+      return http.Response('{"items":[]}', 200);
     });
     final api = ApiClient(
       baseUrl: 'https://api.example.test',
