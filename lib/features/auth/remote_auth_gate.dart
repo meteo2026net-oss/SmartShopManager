@@ -1,0 +1,198 @@
+import 'package:flutter/material.dart';
+
+import 'package:smart_shop_manager/core/network/api_client_factory.dart';
+import 'package:smart_shop_manager/core/security/session_store.dart';
+import 'package:smart_shop_manager/features/accounting/accounting_repository.dart';
+import 'package:smart_shop_manager/features/accounting/accounting_screen.dart';
+import 'package:smart_shop_manager/features/auth/auth_repository.dart';
+import 'package:smart_shop_manager/features/auth/auth_screen.dart';
+import 'package:smart_shop_manager/features/employees/employee_repository.dart';
+import 'package:smart_shop_manager/features/employees/employees_screen.dart';
+import 'package:smart_shop_manager/features/workspaces/workspace_repository.dart';
+
+class RemoteAuthGate extends StatefulWidget {
+  const RemoteAuthGate({required this.apiBaseUrl, super.key});
+
+  final String apiBaseUrl;
+
+  @override
+  State<RemoteAuthGate> createState() => _RemoteAuthGateState();
+}
+
+class _RemoteAuthGateState extends State<RemoteAuthGate> {
+  late final SessionStore _session;
+  late final AuthRepository _auth;
+  late final dynamic _api;
+  late Future<bool> _sessionFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = SecureSessionStore();
+    _api = createAuthenticatedApiClient(
+      baseUrl: widget.apiBaseUrl,
+      sessionStore: _session,
+    );
+    _auth = AuthRepository(api: _api, sessionStore: _session);
+    _sessionFuture = _auth.hasSession();
+  }
+
+  void _authenticated() => setState(() => _sessionFuture = Future.value(true));
+
+  void _loggedOut() {
+    setState(() => _sessionFuture = Future.value(false));
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+        future: _sessionFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+          if (snapshot.data == true) {
+            return RemoteWorkspaceScreen(
+              api: _api,
+              auth: _auth,
+              onLogout: _loggedOut,
+            );
+          }
+          return AuthScreen(auth: _auth, onAuthenticated: _authenticated);
+        },
+      );
+}
+
+class RemoteWorkspaceScreen extends StatefulWidget {
+  const RemoteWorkspaceScreen({
+    required this.api,
+    required this.auth,
+    required this.onLogout,
+    super.key,
+  });
+
+  final dynamic api;
+  final AuthRepository auth;
+  final VoidCallback onLogout;
+
+  @override
+  State<RemoteWorkspaceScreen> createState() => _RemoteWorkspaceScreenState();
+}
+
+class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen> {
+  late Future<List<Map<String, dynamic>>> _companies;
+
+  @override
+  void initState() {
+    super.initState();
+    _companies = WorkspaceRepository(widget.api).companies();
+  }
+
+  Future<void> _logout() async {
+    await widget.auth.logout();
+    if (mounted) widget.onLogout();
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('مساحة العمل'),
+            actions: [
+              IconButton(
+                onPressed: _logout,
+                tooltip: 'تسجيل الخروج',
+                icon: const Icon(Icons.logout),
+              ),
+            ],
+          ),
+          body: FutureBuilder<List<Map<String, dynamic>>>(
+            future: _companies,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('تعذر تحميل مساحة العمل: ' + snapshot.error.toString()),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: () => setState(
+                            () => _companies = WorkspaceRepository(widget.api).companies(),
+                          ),
+                          child: const Text('إعادة المحاولة'),
+                        ),
+                        TextButton(
+                          onPressed: _logout,
+                          child: const Text('تسجيل الخروج'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              final companies = snapshot.data ?? [];
+              if (companies.isEmpty) {
+                return const Center(child: Text('لا توجد مساحة عمل مرتبطة بهذا الحساب'));
+              }
+              final company = companies.first;
+              final companyId = company['id'].toString();
+              final currency = company['base_currency']?.toString() ?? 'GBP';
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.storefront, size: 36),
+                      title: Text(company['name']?.toString() ?? 'المتجر'),
+                      subtitle: Text('العملة الأساسية: ' + currency),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.account_balance),
+                      title: const Text('المحاسبة وميزان المراجعة'),
+                      subtitle: const Text('الحسابات والقيود المالية المركزية'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => AccountingScreen(
+                            companyId: companyId,
+                            currencyCode: currency,
+                            repository: AccountingRepository(widget.api),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.groups_outlined),
+                      title: const Text('إدارة الموظفين'),
+                      subtitle: const Text('عرض أعضاء الشركة وإضافة حسابات الموظفين'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => EmployeesScreen(
+                            companyId: companyId,
+                            repository: EmployeeRepository(widget.api),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+}
