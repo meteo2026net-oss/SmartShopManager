@@ -132,6 +132,41 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
     if (mounted) widget.onLogout();
   }
 
+  Future<void> _revokeAllSessions() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إنهاء الجلسات الأخرى؟'),
+        content: const Text(
+          'سيتم إبطال جميع الجلسات المسجلة لهذا الحساب. سيُسجّل خروج هذا الجهاز أيضاً، ويمكنك تسجيل الدخول مجدداً.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('إبطال الجلسات'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.auth.revokeAllSessions();
+      if (mounted) widget.onLogout();
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is ApiException
+          ? error.message
+          : 'تعذر إبطال الجلسات؛ تحقق من الاتصال وحاول مجدداً';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    }
+  }
+
   Future<void> _changePassword() async {
     final currentPassword = TextEditingController();
     final newPassword = TextEditingController();
@@ -231,6 +266,11 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
                 onPressed: _changePassword,
                 tooltip: 'تغيير كلمة المرور',
                 icon: const Icon(Icons.key_outlined),
+              ),
+              IconButton(
+                onPressed: _revokeAllSessions,
+                tooltip: 'إبطال جميع الجلسات',
+                icon: const Icon(Icons.phonelink_lock_outlined),
               ),
               IconButton(
                 onPressed: _logout,
