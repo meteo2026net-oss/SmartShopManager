@@ -32,6 +32,8 @@ class _ApiCashScreenState extends State<ApiCashScreen> {
       widget.api.get('/api/v1/sales', companyId: widget.companyId),
       widget.api.get('/api/v1/contacts?contact_type=customer', companyId: widget.companyId),
       widget.api.get('/api/v1/customer-balances', companyId: widget.companyId),
+      widget.api.get('/api/v1/contacts?contact_type=supplier', companyId: widget.companyId),
+      widget.api.get('/api/v1/supplier-balances', companyId: widget.companyId),
     ]);
     return _CashData(
       accounts: (values[0] as List).cast<Map>(),
@@ -40,6 +42,8 @@ class _ApiCashScreenState extends State<ApiCashScreen> {
       sales: (values[3] as List).cast<Map>(),
       customers: (values[4] as List).cast<Map>(),
       customerBalances: (values[5] as List).cast<Map>(),
+      suppliers: (values[6] as List).cast<Map>(),
+      supplierBalances: (values[7] as List).cast<Map>(),
     );
   }
 
@@ -105,6 +109,7 @@ class _ApiCashScreenState extends State<ApiCashScreen> {
     String accountId = data.accounts.first['id'].toString();
     String direction = 'in';
     String? saleId = postedSales.isEmpty ? null : postedSales.first['id'].toString();
+    String? supplierId = data.suppliers.isEmpty ? null : data.suppliers.first['id'].toString();
     String method = 'cash';
     final amount = TextEditingController();
     final reference = TextEditingController();
@@ -142,6 +147,20 @@ class _ApiCashScreenState extends State<ApiCashScreen> {
                       ],
                       onChanged: (v) { if (v != null) setDialogState(() { direction = v; if (direction == 'out') saleId = null; }); },
                     ),
+                    if (direction == 'out' && data.suppliers.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        value: supplierId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'المورد (اختياري)'),
+                        items: [
+                          const DropdownMenuItem<String>(value: null, child: Text('مصروف غير مرتبط بمورد')),
+                          ...data.suppliers.map((supplier) => DropdownMenuItem<String>(
+                            value: supplier['id'].toString(),
+                            child: Text(supplier['name'].toString()),
+                          )),
+                        ],
+                        onChanged: (v) => setDialogState(() => supplierId = v),
+                      ),
                     if (direction == 'in' && postedSales.isNotEmpty)
                       DropdownButtonFormField<String>(
                         value: saleId,
@@ -194,7 +213,8 @@ class _ApiCashScreenState extends State<ApiCashScreen> {
           'direction': direction,
           'amount_minor': int.parse(amount.text),
           'payment_method': method,
-          'sale_id': saleId,
+          'sale_id': direction == 'in' ? saleId : null,
+          'contact_id': direction == 'out' ? supplierId : null,
           'reference': reference.text.trim().isEmpty ? null : reference.text.trim(),
           'idempotency_key': 'cash-ui-${DateTime.now().microsecondsSinceEpoch}',
         });
@@ -265,6 +285,17 @@ class _ApiCashScreenState extends State<ApiCashScreen> {
                     ));
                   }),
                 const SizedBox(height: 20),
+                Text('أرصدة الموردين', style: Theme.of(context).textTheme.titleLarge),
+                if (data.supplierBalances.isEmpty)
+                  const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('لا توجد أرصدة موردين حالياً')))
+                else
+                  ...data.supplierBalances.map((item) => Card(child: ListTile(
+                    leading: const Icon(Icons.local_shipping_outlined),
+                    title: Text(item['supplier_name'].toString()),
+                    subtitle: Text('مشتريات مستلمة: ${item['received_cost_minor']} • المدفوع: ${item['paid_minor']}'),
+                    trailing: Text(item['balance_minor'].toString()),
+                  ))),
+                const SizedBox(height: 20),
                 Text('آخر الحركات المالية', style: Theme.of(context).textTheme.titleLarge),
                 if (data.transactions.isEmpty)
                   const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('لا توجد حركات مالية بعد')))
@@ -304,6 +335,8 @@ class _CashData {
     required this.sales,
     required this.customers,
     required this.customerBalances,
+    required this.suppliers,
+    required this.supplierBalances,
   });
   final List<Map> accounts;
   final List<Map> balances;
@@ -311,4 +344,6 @@ class _CashData {
   final List<Map> sales;
   final List<Map> customers;
   final List<Map> customerBalances;
+  final List<Map> suppliers;
+  final List<Map> supplierBalances;
 }

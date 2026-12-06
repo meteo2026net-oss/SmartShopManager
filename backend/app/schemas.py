@@ -248,3 +248,61 @@ class CustomerBalanceResponse(BaseModel):
     invoiced_minor: int
     received_minor: int
     balance_minor: int
+
+
+class PurchaseLineCreate(BaseModel):
+    product_id: str = Field(min_length=1, max_length=36)
+    quantity_ordered_milli: int = Field(gt=0, le=1000000000)
+    unit_cost_minor: int | None = Field(default=None, ge=0)
+
+
+class PurchaseCreate(BaseModel):
+    order_number: str = Field(min_length=1, max_length=64)
+    supplier_id: str = Field(min_length=1, max_length=36)
+    warehouse_id: str = Field(min_length=1, max_length=36)
+    notes: str | None = Field(default=None, max_length=2000)
+    lines: list[PurchaseLineCreate] = Field(min_length=1, max_length=200)
+
+
+class PurchaseLineResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    product_id: str
+    description: str
+    quantity_ordered_milli: int
+    quantity_received_milli: int
+    unit_cost_minor: int
+    line_total_minor: int
+
+
+class PurchaseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    order_number: str
+    supplier_id: str
+    warehouse_id: str
+    status: str
+    subtotal_minor: int
+    notes: str | None
+    created_at: datetime
+    received_at: datetime | None
+    lines: list[PurchaseLineResponse]
+
+
+class PurchaseReceiveLine(BaseModel):
+    purchase_line_id: str = Field(min_length=1, max_length=36)
+    quantity_milli: int = Field(gt=0, le=1000000000)
+
+
+class PurchaseReceiveCreate(BaseModel):
+    idempotency_key: str = Field(min_length=1, max_length=100)
+    lines: list[PurchaseReceiveLine] = Field(min_length=1, max_length=200)
+
+
+class SupplierBalanceResponse(BaseModel):
+    contact_id: str
+    supplier_name: str
+    received_cost_minor: int
+    paid_minor: int
+    balance_minor: int
