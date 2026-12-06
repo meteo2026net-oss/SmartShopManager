@@ -302,6 +302,39 @@ class RemoteOperationsRepository {
         ],
       });
 
+  /// Persists a goods receipt before network delivery so receiving can be
+  /// recorded during an outage without losing the server idempotency key.
+  Future<String> queuePurchaseReceipt(
+    String companyId,
+    String orderId, {
+    required String orderLineId,
+    required int quantity,
+    String? reference,
+  }) async {
+    if (companyId.trim().isEmpty || orderId.trim().isEmpty ||
+        orderLineId.trim().isEmpty || quantity <= 0) {
+      throw ArgumentError('A valid purchase order, line, and positive quantity are required');
+    }
+    final operationId = _uuid.v4();
+    await _outbox.enqueue(
+      companyId: companyId,
+      entityType: 'purchase_receipt',
+      entityId: operationId,
+      operation: 'create',
+      idempotencyKey: operationId,
+      payload: {
+        'purchaseOrderId': orderId,
+        'reference': reference,
+        'lines': [
+          {'orderLineId': orderLineId, 'quantity': quantity},
+        ],
+      },
+    );
+    final sync = _syncNow;
+    if (sync != null) unawaited(sync().catchError((Object _) {}));
+    return operationId;
+  }
+
   Future<Map<String, dynamic>> receivePurchase(
     String companyId,
     String orderId, {
