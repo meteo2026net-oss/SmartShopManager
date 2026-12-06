@@ -78,4 +78,25 @@ void main() {
     expect(result['id'], 'product-1');
     api.close();
   });
+  test('CatalogRepository returns live products when cache storage fails', () async {
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => http.Response(
+        jsonEncode({'items': [{'id': 'product-live', 'name': 'Live product'}]}),
+        200,
+      )),
+    );
+    final repository = CatalogRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        throw StateError('local database unavailable');
+      },
+    );
+
+    final products = await repository.products('company-1');
+
+    expect(products.single['id'], 'product-live');
+    api.close();
+  });
+
 }
