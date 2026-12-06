@@ -57,7 +57,7 @@ void main() {
     ));
     expect(result['id'], 'remote-account-1');
     api.close();
-  });
+  },);
 
   test('cash transaction sender maps transaction and forwards stable key', () async {
     final mock = MockClient((request) async {
@@ -93,7 +93,7 @@ void main() {
     ));
     expect(result['id'], 'remote-tx-1');
     api.close();
-  });
+  },);
 
   test('unsupported local entities fail explicitly instead of false sync', () async {
     final api = ApiClient(baseUrl: 'https://api.example.test');
@@ -103,5 +103,5 @@ void main() {
       throwsUnsupportedError,
     );
     api.close();
-  });
+  },);
 }
