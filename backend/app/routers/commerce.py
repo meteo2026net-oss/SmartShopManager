@@ -358,6 +358,7 @@ def create_expense(company_id: uuid.UUID, payload: ExpenseCreate, user: User = D
         payment_method=payload.payment_method, created_by=user.id,
     )
     db.add(expense)
+    db.flush()
     accounts = ensure_default_chart(db, company_id)
     cash_account = accounts["SYS-CASH"] if payload.payment_method == "cash" else accounts["SYS-BANK"]
     post_system_journal(
