@@ -500,6 +500,12 @@ def receive_purchase(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+
+    # Lock the order before checking the key so concurrent retries serialize.
+    order = db.scalar(select(PurchaseOrder).where(
+        PurchaseOrder.id == order_id, PurchaseOrder.company_id == company_id
+    ).with_for_update())
+    if idempotency_key is not None:
         prior = db.scalar(select(IdempotencyRecord).where(
             IdempotencyRecord.company_id == company_id,
             IdempotencyRecord.user_id == user.id,
@@ -511,9 +517,7 @@ def receive_purchase(
                 raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
             if prior.response_json is None:
                 raise HTTPException(status_code=409, detail="An identical request is still being processed")
-            return prior.response_json    order = db.scalar(select(PurchaseOrder).where(
-        PurchaseOrder.id == order_id, PurchaseOrder.company_id == company_id
-    ).with_for_update())
+            return prior.response_json
     if order is None or order.status in {"received", "cancelled"}:
         raise HTTPException(status_code=404, detail="Open purchase order not found")
     requested_ids = [line.order_line_id for line in payload.lines]
