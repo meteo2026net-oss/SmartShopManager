@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
 import '../contacts/api_contacts_screen.dart';
+import '../cash/api_cash_screen.dart';
+import '../purchases/api_purchases_screen.dart';
+import '../repairs/api_repair_screen.dart';
 import '../inventory/api_inventory_screen.dart';
 import '../sales/api_sales_screen.dart';
 
@@ -118,6 +121,46 @@ class _ApiHomeScreenState extends State<ApiHomeScreen> {
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => ApiInventoryScreen(api: widget.api, companyId: widget.company['id'] as String),
+                )),
+              )),
+              const SizedBox(height: 16),
+              Text('الصناديق والمدفوعات', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Card(child: ListTile(
+                leading: const Icon(Icons.account_balance_wallet_outlined),
+                title: const Text('إدارة الصناديق والمدفوعات'),
+                subtitle: const Text('حركات القبض والصرف وأرصدة العملاء'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => ApiCashScreen(
+                    api: widget.api,
+                    companyId: widget.company['id'] as String,
+                    currencyCode: widget.company['base_currency']?.toString() ?? 'USD',
+                  ),
+                )),
+              )),
+              const SizedBox(height: 16),
+              Text('المشتريات والموردون', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Card(child: ListTile(
+                leading: const Icon(Icons.shopping_cart_outlined),
+                title: const Text('أوامر الشراء والاستلام'),
+                subtitle: const Text('إنشاء أوامر الشراء والاستلام الجزئي أو الكامل للمستودعات'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => ApiPurchasesScreen(api: widget.api, companyId: widget.company['id'] as String),
+                )),
+              )),
+              const SizedBox(height: 16),
+              Text('الصيانة وخدمات الإصلاح', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Card(child: ListTile(
+                leading: const Icon(Icons.build_circle_outlined),
+                title: const Text('بطاقات الصيانة والإصلاح'),
+                subtitle: const Text('تتبع الجهاز من الاستلام حتى التسليم مع خصم قطع الغيار عند الإكمال'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => ApiRepairScreen(api: widget.api, companyId: widget.company['id'] as String),
                 )),
               )),
               const SizedBox(height: 16),
