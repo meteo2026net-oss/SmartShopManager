@@ -253,6 +253,15 @@ def test_stock_adjustments_and_warehouse_transfers_preserve_balances():
     assert quantities[main_id] == 6
     assert quantities[second_id] == 3
 
+    history = client.get(
+        f"/api/v1/companies/{company_id}/stock/movements?limit=50",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    movement_types = {row["movement_type"] for row in history.json()}
+    assert {"receipt", "adjustment", "transfer_out", "transfer_in"} <= movement_types
+    assert all(row["product_name"] == "Movable item" for row in history.json())
+
     insufficient = client.post(
         f"/api/v1/companies/{company_id}/stock/transfers",
         headers=headers,
