@@ -372,3 +372,89 @@ def test_company_report_summary_aggregates_sales_expenses_and_stock():
     assert data["expenses_count"] == 1
     assert data["expenses_total_minor"] == 250
     assert data["stock_units_net"] == 3
+
+
+def test_owner_can_deactivate_and_reactivate_member_but_not_owner():
+    owner_token, company_id = register(f"{uuid4()}@example.com")
+    member_email = f"{uuid4()}@example.com"
+    member_token, _ = register(member_email)
+    owner_headers = {"Authorization": f"Bearer {owner_token}"}
+    member_headers = {"Authorization": f"Bearer {member_token}"}
+    added = client.post(
+        f"/api/v1/companies/{company_id}/members",
+        headers=owner_headers,
+        json={"email": member_email, "role": "cashier"},
+    )
+    assert added.status_code == 201, added.text
+    membership_id = added.json()["membership_id"]
+
+    disabled = client.patch(
+        f"/api/v1/companies/{company_id}/members/{membership_id}/active",
+        headers=owner_headers,
+        json={"is_active": False},
+    )
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["is_active"] is False
+    denied = client.get(
+        f"/api/v1/companies/{company_id}/branches",
+        headers=member_headers,
+    )
+    assert denied.status_code == 404
+
+    reactivated = client.post(
+        f"/api/v1/companies/{company_id}/members",
+        headers=owner_headers,
+        json={"email": member_email, "role": "cashier"},
+    )
+    assert reactivated.status_code == 201, reactivated.text
+    assert reactivated.json()["is_active"] is True
+    allowed = client.get(
+        f"/api/v1/companies/{company_id}/branches",
+        headers=member_headers,
+    )
+    assert allowed.status_code == 200
+
+    owner = client.get(
+        f"/api/v1/companies/{company_id}/members",
+        headers=owner_headers,
+    ).json()
+    owner_membership = next(row for row in owner if row["role"] == "owner")
+    forbidden = client.patch(
+        f"/api/v1/companies/{company_id}/members/{owner_membership['membership_id']}/active",
+        headers=owner_headers,
+        json={"is_active": False},
+    )
+    assert forbidden.status_code == 409
+
+
+def test_admin_cannot_deactivate_another_admin():
+    owner_token, company_id = register(f"{uuid4()}@example.com")
+    admin_one_email = f"{uuid4()}@example.com"
+    admin_two_email = f"{uuid4()}@example.com"
+    register(admin_one_email)
+    register(admin_two_email)
+    owner_headers = {"Authorization": f"Bearer {owner_token}"}
+    first = client.post(
+        f"/api/v1/companies/{company_id}/members",
+        headers=owner_headers,
+        json={"email": admin_one_email, "role": "admin"},
+    )
+    second = client.post(
+        f"/api/v1/companies/{company_id}/members",
+        headers=owner_headers,
+        json={"email": admin_two_email, "role": "admin"},
+    )
+    assert first.status_code == 201 and second.status_code == 201
+
+    login = client.post("/api/v1/auth/token", json={
+        "email": admin_one_email,
+        "password": "safe-test-password-2026",
+    })
+    assert login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    denied = client.patch(
+        f"/api/v1/companies/{company_id}/members/{second.json()['membership_id']}/active",
+        headers=admin_headers,
+        json={"is_active": False},
+    )
+    assert denied.status_code == 403
