@@ -4,7 +4,7 @@ import 'package:smart_shop_manager/core/database/local_expenses_repository.dart'
 import 'package:smart_shop_manager/core/network/api_client.dart';
 
 class ExpensesRepository {
-  ExpensesRepository(this._api, {LocalExpensesRepository? local})
+  ExpensesRepository(this._api, {ExpensesLocalStore? local})
       : _local = local ?? LocalExpensesRepository();
 
   final ApiClient _api;
