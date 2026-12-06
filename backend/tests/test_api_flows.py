@@ -24,7 +24,7 @@ def register(email: str) -> tuple[str, str]:
 
 
 def test_registration_creates_company_branch_and_warehouse():
-    token, company_id = register(f"{uuid4()}@example.test")
+    token, company_id = register(f"{uuid4()}@example.com")
     headers = {"Authorization": f"Bearer {token}"}
     branches = client.get(f"/api/v1/companies/{company_id}/branches", headers=headers)
     assert branches.status_code == 200
@@ -33,14 +33,14 @@ def test_registration_creates_company_branch_and_warehouse():
 
 
 def test_company_membership_prevents_cross_tenant_reads():
-    token, _ = register(f"{uuid4()}@example.test")
+    token, _ = register(f"{uuid4()}@example.com")
     headers = {"Authorization": f"Bearer {token}"}
     response = client.get(f"/api/v1/companies/{uuid4()}/branches", headers=headers)
     assert response.status_code == 404
 
 
 def test_product_and_stock_receipt_flow():
-    token, company_id = register(f"{uuid4()}@example.test")
+    token, company_id = register(f"{uuid4()}@example.com")
     headers = {"Authorization": f"Bearer {token}"}
     branch = client.get(f"/api/v1/companies/{company_id}/branches", headers=headers).json()[0]
     product_response = client.post(
