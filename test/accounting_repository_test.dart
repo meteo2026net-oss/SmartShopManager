@@ -166,9 +166,14 @@ void main() {
         }
         expect(request.method, 'GET');
         expect(request.url.path, '/api/v1/companies/company-1/accounting/periods');
-        return http.Response(jsonEncode({'items': [
-          {'id': 'period-1', 'status': 'closed'},
-        ]}), 200);
+        return http.Response(
+          jsonEncode({
+            'items': [
+              {'id': 'period-1', 'status': 'closed'},
+            ],
+          }),
+          200,
+        );
       }),
     );
     final repository = AccountingRepository(api);

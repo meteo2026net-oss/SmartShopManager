@@ -49,8 +49,11 @@ class _AccountingScreenState extends State<AccountingScreen> {
   Future<void> _closeCurrentPeriod() async {
     final today = DateTime.now();
     final startsOn = DateTime(today.year, today.month, 1);
-    final dateText = (DateTime value) =>
-        '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+    String dateText(DateTime value) {
+      return '${value.year.toString().padLeft(4, '0')}-'
+          '${value.month.toString().padLeft(2, '0')}-'
+          '${value.day.toString().padLeft(2, '0')}';
+    }
     final reason = TextEditingController();
     final accepted = await showDialog<bool>(
       context: context,
