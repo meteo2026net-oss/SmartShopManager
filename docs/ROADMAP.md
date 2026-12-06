@@ -67,7 +67,7 @@
 - [x] Flutter sales invoice screen connected to the API
 - [x] PostgreSQL RLS and composite tenant references for sales invoices and lines
 - [x] Cloud warehouse registry and tenant-scoped append-only stock movement ledger with derived balances, idempotency keys, and negative-stock guard
-- [ ] Link invoice posting to a selected warehouse in one atomic transaction
+- [x] Link invoice posting to a selected warehouse in one atomic transaction, with stock checks, row locks, and idempotent issue references
 - [ ] Payment allocation, receipts, refunds, and customer balances
 - [ ] Purchase orders, receiving, and supplier balances
 - [ ] Repair workflow and parts usage
@@ -76,3 +76,7 @@
 
 
 - [x] Backend warehouse and stock ledger endpoints with tenant-isolation, idempotency, balance, and insufficient-stock tests (pending CI validation)
+
+- [x] Flutter inventory screen connected to warehouse, balance, and movement APIs
+- [x] Flutter sales flow selects a warehouse for invoice posting
+- [ ] Payment receipts, cash accounts, customer balances, and returns workflow
