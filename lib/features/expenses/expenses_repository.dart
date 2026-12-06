@@ -21,7 +21,9 @@ class ExpensesRepository {
     required int amountMinor,
     required String paymentMethod,
     String? branchId,
-  }) => _api.post('/api/v1/companies/$companyId/expenses', body: {
+    String? idempotencyKey,
+  }) => _api.post('/api/v1/companies/$companyId/expenses',
+      idempotencyKey: idempotencyKey, body: {
         'category': category,
         'description': description,
         'amount_minor': amountMinor,
