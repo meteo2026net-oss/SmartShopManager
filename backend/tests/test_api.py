@@ -151,7 +151,8 @@ def test_sales_invoice_draft_post_and_tenant_scope(client):
     assert repeated.status_code == 409
     listed = client.get("/api/v1/sales", headers=scoped)
     assert listed.status_code == 200
-    assert listed.json()[0]["invoice_number"] == "INV-0001"
+    posted_invoice = next(item for item in listed.json() if item["id"] == invoice.json()["id"])
+    assert posted_invoice["invoice_number"] == "INV-0001"
 
 
 def test_sales_reject_cross_company_products_and_excess_discount(client):
