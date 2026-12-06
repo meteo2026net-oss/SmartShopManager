@@ -213,6 +213,9 @@ def test_replayed_purchase_order_creation_returns_original_order():
     assert first.status_code == 201, first.text
     assert replay.status_code == 201, replay.text
     assert replay.json() == first.json()
+    changed = {**payload, "supplier_name": "Different Supplier"}
+    conflict = client.post(url, headers=request_headers, json=changed)
+    assert conflict.status_code == 409
     purchases = client.get(url, headers=headers)
     assert purchases.status_code == 200
     assert sum(row["order_number"] == payload["order_number"] for row in purchases.json()) == 1
