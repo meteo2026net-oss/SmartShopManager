@@ -120,3 +120,15 @@ Supplier payables are derived by `GET /api/v1/supplier-balances`: received purch
 - `POST /api/v1/repairs/{repair_id}/transition` applies an allowed lifecycle transition: received → diagnosing → in progress → completed → delivered, with waiting-parts and cancellation paths.
 - Completing a repair locks the ticket and affected products, checks spare-part stock in the selected warehouse, then records all part issues and completion status in one transaction. Insufficient stock leaves the ticket in progress.
 - IMEI and ticket numbers are unique within a company. Migration `0008_repairs` adds repair tickets and parts with PostgreSQL RLS.
+
+
+## Production container deployment
+
+1. On the server, copy `.env.production.example` to `.env.production`; use distinct, randomly generated database and JWT secrets. Keep the filled file out of Git.
+2. Set `DATABASE_URL` to the internal Compose hostname `db` and ensure its password matches `POSTGRES_PASSWORD`. Use URL-safe characters or percent-encode reserved characters.
+3. Set `CORS_ORIGINS` to the actual HTTPS frontend origin(s).
+4. Start with `docker compose -f docker-compose.production.yml --env-file .env.production up -d --build`.
+5. Put a TLS reverse proxy in front of the API and expose only HTTPS publicly. PostgreSQL is private to the Compose network; the API binds to loopback by default.
+6. Verify `/health/live` and `/health/ready`, then test workspace registration, company isolation, and database migrations before connecting production users.
+
+The production Compose file deliberately requires secrets and an explicit CORS origin; it does not supply production credentials or create a cloud host. Back up PostgreSQL and test restores before enabling real business data.
