@@ -435,6 +435,41 @@ void main() {
   });
 }
 
+  test('RemoteOperationsRepository queues purchase receipts with stable keys', () async {
+    final outbox = _RecordingOutbox();
+    var syncCalls = 0;
+    final api = ApiClient(baseUrl: 'https://api.example.test');
+    final repository = RemoteOperationsRepository(
+      api,
+      outbox: outbox,
+      syncNow: () async { syncCalls += 1; },
+    );
+
+    final operationId = await repository.queuePurchaseReceipt(
+      'company-1',
+      'purchase-7',
+      orderLineId: 'line-3',
+      quantity: 2,
+      reference: 'DELIVERY-7',
+    );
+
+    expect(outbox.calls, 1);
+    expect(outbox.companyId, 'company-1');
+    expect(outbox.entityType, 'purchase_receipt');
+    expect(outbox.entityId, operationId);
+    expect(outbox.operation, 'create');
+    expect(outbox.idempotencyKey, operationId);
+    expect(outbox.payload, {
+      'purchaseOrderId': 'purchase-7',
+      'reference': 'DELIVERY-7',
+      'lines': [
+        {'orderLineId': 'line-3', 'quantity': 2},
+      ],
+    });
+    expect(syncCalls, 1);
+    api.close();
+  });
+
 class _RecordingOutbox implements SyncOutboxRepository {
   int calls = 0;
   String? companyId;
