@@ -631,10 +631,36 @@ def list_expenses(company_id: uuid.UUID, user: User = Depends(get_current_user),
 
 
 @router.post("/companies/{company_id}/expenses", status_code=status.HTTP_201_CREATED)
-def create_expense(company_id: uuid.UUID, payload: ExpenseCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_expense(
+    company_id: uuid.UUID,
+    payload: ExpenseCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "accountant"})
+    endpoint = f"POST:/companies/{company_id}/expenses"
+    request_hash = _idempotency_hash(payload) if idempotency_key else None
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        prior = db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.company_id == company_id,
+            IdempotencyRecord.user_id == user.id,
+            IdempotencyRecord.endpoint == endpoint,
+            IdempotencyRecord.key == idempotency_key,
+        ))
+        if prior is not None:
+            if prior.request_hash != request_hash:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
+            if prior.response_json is None:
+                raise HTTPException(status_code=409, detail="An identical request is still being processed")
+            return prior.response_json
     if payload.branch_id is not None:
-        branch = db.scalar(select(Branch).where(Branch.id == payload.branch_id, Branch.company_id == company_id))
+        branch = db.scalar(select(Branch).where(
+            Branch.id == payload.branch_id, Branch.company_id == company_id
+        ))
         if branch is None:
             raise HTTPException(status_code=404, detail="Branch not found")
     expense = OperatingExpense(
@@ -656,6 +682,26 @@ def create_expense(company_id: uuid.UUID, payload: ExpenseCreate, user: User = D
             (cash_account, 0, expense.amount_minor),
         ],
     )
-    db.commit()
-    db.refresh(expense)
-    return {"id": str(expense.id), "amount_minor": expense.amount_minor, "category": expense.category}
+    response = {"id": str(expense.id), "amount_minor": expense.amount_minor, "category": expense.category}
+    if idempotency_key is not None:
+        db.add(IdempotencyRecord(
+            company_id=company_id, user_id=user.id, endpoint=endpoint,
+            key=idempotency_key, request_hash=request_hash, response_json=response,
+        ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key is not None:
+            prior = db.scalar(select(IdempotencyRecord).where(
+                IdempotencyRecord.company_id == company_id,
+                IdempotencyRecord.user_id == user.id,
+                IdempotencyRecord.endpoint == endpoint,
+                IdempotencyRecord.key == idempotency_key,
+            ))
+            if prior is not None and prior.request_hash == request_hash and prior.response_json is not None:
+                return prior.response_json
+            if prior is not None:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request") from None
+        raise HTTPException(status_code=409, detail="Expense conflicts with an existing operation") from None
+    return response
