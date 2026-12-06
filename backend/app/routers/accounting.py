@@ -221,7 +221,7 @@ def get_journal_entry(company_id: uuid.UUID, entry_id: uuid.UUID,
             JournalEntryLine.company_id == company_id,
             LedgerAccount.company_id == company_id,
         )
-        .order_by(JournalEntryLine.id)
+        .order_by(LedgerAccount.code, JournalEntryLine.id)
     ).all()
     return {
         "id": str(entry.id),
