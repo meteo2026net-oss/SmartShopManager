@@ -142,7 +142,8 @@ def test_sales_invoice_draft_post_and_tenant_scope(client):
     assert excess_invoice.status_code == 201
     rejected_post = client.post(f"/api/v1/sales/{excess_invoice.json()['id']}/post", headers=scoped)
     assert rejected_post.status_code == 409
-    still_draft = client.get("/api/v1/sales", headers=scoped).json()[0]
+    listed_after_rejection = client.get("/api/v1/sales", headers=scoped).json()
+    still_draft = next(item for item in listed_after_rejection if item["id"] == excess_invoice.json()["id"])
     assert still_draft["status"] == "draft"
     unchanged_balance = client.get("/api/v1/inventory/balances", headers=scoped).json()
     assert unchanged_balance[0]["quantity_milli"] == 1000
