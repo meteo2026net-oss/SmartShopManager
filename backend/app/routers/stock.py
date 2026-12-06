@@ -2,6 +2,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -9,6 +10,12 @@ from ..dependencies import get_current_user, require_company_membership
 from ..models import Branch, Product, StockMovement, User, Warehouse
 
 router = APIRouter(tags=["inventory"])
+
+
+class WarehouseCreate(BaseModel):
+    branch_id: uuid.UUID
+    name: str = Field(min_length=2, max_length=160)
+    code: str = Field(min_length=2, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class StockReceipt(BaseModel):
@@ -36,6 +43,35 @@ def list_warehouses(company_id: uuid.UUID, branch_id: uuid.UUID | None = None,
         {"id": str(row.id), "branch_id": str(row.branch_id), "name": row.name, "code": row.code}
         for row in db.scalars(statement.order_by(Warehouse.name)).all()
     ]
+
+
+
+@router.post("/companies/{company_id}/warehouses", status_code=status.HTTP_201_CREATED)
+def create_warehouse(company_id: uuid.UUID, payload: WarehouseCreate,
+                     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager"})
+    branch = db.scalar(select(Branch).where(
+        Branch.id == payload.branch_id,
+        Branch.company_id == company_id,
+        Branch.is_active.is_(True),
+    ))
+    if branch is None:
+        raise HTTPException(status_code=404, detail="Branch not found")
+    warehouse = Warehouse(
+        company_id=company_id,
+        branch_id=branch.id,
+        name=payload.name.strip(),
+        code=payload.code.strip().upper(),
+    )
+    db.add(warehouse)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Warehouse code already exists in this branch") from None
+    db.refresh(warehouse)
+    return {"id": str(warehouse.id), "branch_id": str(warehouse.branch_id),
+            "name": warehouse.name, "code": warehouse.code}
 
 
 @router.get("/companies/{company_id}/stock", response_model=list[StockBalance])
