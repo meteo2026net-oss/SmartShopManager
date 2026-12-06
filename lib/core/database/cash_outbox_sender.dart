@@ -96,6 +96,19 @@ class CashOutboxSender {
             }).toList(growable: false),
           },
         );
+      case 'sale_payment':
+        final invoiceId = _requiredString(payload, 'invoiceId');
+        return _api.post(
+          '/api/v1/companies/${entry.companyId}/sales/$invoiceId/payments',
+          idempotencyKey: entry.idempotencyKey,
+          body: {
+            'amount_minor': _requiredInt(payload, 'amountMinor'),
+            'method': _requiredString(payload, 'method'),
+            if (payload['reference'] is String &&
+                (payload['reference'] as String).trim().isNotEmpty)
+              'reference': payload['reference'],
+          },
+        );
       case 'cash_account':
         return _api.post(
           '/api/v1/companies/${entry.companyId}/cash/accounts',
