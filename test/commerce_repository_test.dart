@@ -15,7 +15,7 @@ void main() {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       expect(body['invoice_number'], 'INV-001');
       expect(body['lines'], [
-        {'product_id': 'product-1', 'quantity': 2, 'unit_price_minor': 500}
+        {'product_id': 'product-1', 'quantity': 2, 'unit_price_minor': 500},
       ]);
       return http.Response(jsonEncode({'id': 'sale-1'}), 201);
     });
@@ -71,7 +71,7 @@ void main() {
       orderNumber: 'PO-001',
       supplierName: 'Supplier',
       lines: [
-        {'product_id': 'product-1', 'quantity': 3, 'unit_cost_minor': 100}
+        {'product_id': 'product-1', 'quantity': 3, 'unit_cost_minor': 100},
       ],
       idempotencyKey: 'purchase-001',
     );
