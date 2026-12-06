@@ -116,6 +116,30 @@ void main() {
     api.close();
   });
 
+  test('RemoteOperationsRepository generates an idempotency key for stock adjustments', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/stock/adjustments');
+      expect(request.headers['idempotency-key'], isNotEmpty);
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['quantity_delta'], 3);
+      expect(body['reason'], 'Count correction');
+      return http.Response(jsonEncode({'balance': 8}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+    final result = await repository.adjustStock(
+      'company-1',
+      branchId: 'branch-1',
+      warehouseId: 'warehouse-1',
+      productId: 'product-1',
+      quantityDelta: 3,
+      reason: 'Count correction',
+    );
+    expect(result['balance'], 8);
+    api.close();
+  });
+
   test('RemoteOperationsRepository sends atomic warehouse transfer request', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
