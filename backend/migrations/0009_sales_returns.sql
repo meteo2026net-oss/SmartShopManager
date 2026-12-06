@@ -2,7 +2,7 @@
 ALTER TABLE sales_invoice_lines
   ADD COLUMN unit_cost_minor BIGINT NOT NULL DEFAULT 0 CHECK(unit_cost_minor >= 0);
 
--- Backfill historical invoices with the currently recorded product cost; new sales store a snapshot.
+-- Backfill historical invoices with the currently recorded product while new sales store a snapshot.
 UPDATE sales_invoice_lines AS invoice_line
 SET unit_cost_minor = product.cost_price_minor
 FROM products AS product
