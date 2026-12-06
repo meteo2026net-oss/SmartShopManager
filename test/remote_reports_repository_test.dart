@@ -9,6 +9,40 @@ import 'package:smart_shop_manager/core/network/api_client.dart';
 import 'package:smart_shop_manager/features/reports/remote_reports_repository.dart';
 
 void main() {
+  test('RemoteReportsRepository caches summaries and serves them offline', () async {
+    final mock = MockClient((request) async =>
+        http.Response(jsonEncode({'sales_count': 7, 'sales_due_minor': 4500}), 200));
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    String? savedKey;
+    Object? savedPayload;
+    final repository = RemoteReportsRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        expect(companyId, 'company-1');
+        savedKey = key;
+        savedPayload = payload;
+      },
+      cacheReader: (key) async => key == savedKey ? savedPayload : null,
+    );
+
+    final live = await repository.summary('company-1');
+    expect(live['sales_count'], 7);
+    expect(savedPayload, isA<Map<String, dynamic>>());
+    api.close();
+
+    final offlineApi = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => throw Exception('offline')),
+    );
+    final offlineRepository = RemoteReportsRepository(
+      offlineApi,
+      cacheReader: (key) async => key == savedKey ? savedPayload : null,
+    );
+    final cached = await offlineRepository.summary('company-1');
+    expect(cached['sales_due_minor'], 4500);
+    offlineApi.close();
+  });
+
   test('RemoteReportsRepository loads company-wide live summary', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'GET');
