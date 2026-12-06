@@ -144,18 +144,16 @@ class SyncOutboxRepository {
     }
     final attempts = (rows.first['attempt_count'] as int) + 1;
     final dead = attempts >= maxAttempts;
-    final delaySeconds = (1 << (attempts - 1)).clamp(2, 3600);
+    final delaySeconds = (1 << (attempts - 1)).clamp(2, 3600).toInt();
     final instant = (now ?? DateTime.now().toUtc()).toUtc();
     final timestamp = instant.toIso8601String();
+    final errorText = error.toString();
     await db.update(
       'sync_outbox',
       {
         'attempt_count': attempts,
         'state': dead ? 'dead' : 'retry',
-        'last_error': error.toString().substring(
-          0,
-          error.toString().length.clamp(0, 1000),
-        ),
+        'last_error': errorText.substring(0, errorText.length > 1000 ? 1000 : errorText.length),
         'next_attempt_at': dead
             ? null
             : instant.add(Duration(seconds: delaySeconds)).toIso8601String(),
