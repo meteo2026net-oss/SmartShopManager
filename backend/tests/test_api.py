@@ -637,3 +637,94 @@ def test_sales_return_rejects_refund_above_return_credit(client):
         "refund_minor": 3001, "cash_account_id": account.json()["id"],
     })
     assert response.status_code == 409
+
+
+def test_client_generated_ids_make_offline_sync_retries_idempotent(client):
+    headers, company_id = create_workspace(client, "offline-sync@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    branch_payload = {"id": "local-branch-0001", "name": "Local Branch", "code": "LOCAL-1"}
+    branch = client.post("/api/v1/branches", headers=scoped, json=branch_payload)
+    branch_retry = client.post("/api/v1/branches", headers=scoped, json=branch_payload)
+    assert branch.status_code == 201
+    assert branch_retry.status_code == 201
+    assert branch_retry.json()["id"] == branch.json()["id"]
+
+    product_payload = {
+        "id": "local-product-0001",
+        "sku": "LOCAL-SYNC-001",
+        "name": "Offline product",
+        "unit_price_minor": 2500,
+        "cost_price_minor": 1500,
+    }
+    product = client.post("/api/v1/products", headers=scoped, json=product_payload)
+    product_retry = client.post("/api/v1/products", headers=scoped, json=product_payload)
+    assert product.status_code == 201
+    assert product_retry.status_code == 201
+    assert product_retry.json()["id"] == product.json()["id"]
+
+    warehouse_payload = {
+        "id": "local-warehouse-0001",
+        "code": "LOCAL-WH",
+        "name": "Offline warehouse",
+        "branch_id": branch.json()["id"],
+    }
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json=warehouse_payload)
+    warehouse_retry = client.post("/api/v1/warehouses", headers=scoped, json=warehouse_payload)
+    assert warehouse.status_code == 201
+    assert warehouse_retry.status_code == 201
+    assert warehouse_retry.json()["id"] == warehouse.json()["id"]
+
+    movement = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 2000,
+        "movement_type": "receipt",
+        "idempotency_key": "local-outbox-stock-0001",
+    })
+    movement_retry = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 2000,
+        "movement_type": "receipt",
+        "idempotency_key": "local-outbox-stock-0001",
+    })
+    assert movement.status_code == 201
+    assert movement_retry.json()["id"] == movement.json()["id"]
+
+    sale_payload = {
+        "id": "local-sale-0001",
+        "invoice_number": "LOCAL-SALE-001",
+        "branch_id": branch.json()["id"],
+        "warehouse_id": warehouse.json()["id"],
+        "lines": [{
+            "product_id": product.json()["id"],
+            "quantity_milli": 1000,
+            "unit_price_minor": 2500,
+        }],
+    }
+    sale = client.post("/api/v1/sales", headers=scoped, json=sale_payload)
+    sale_retry = client.post("/api/v1/sales", headers=scoped, json=sale_payload)
+    assert sale.status_code == 201
+    assert sale_retry.status_code == 201
+    assert sale_retry.json()["id"] == sale.json()["id"]
+    posted = client.post(f"/api/v1/sales/{sale.json()['id']}/post", headers=scoped)
+    posted_retry = client.post(f"/api/v1/sales/{sale.json()['id']}/post", headers=scoped)
+    assert posted.status_code == 200
+    assert posted_retry.status_code == 200
+    balance = client.get("/api/v1/inventory/balances", headers=scoped)
+    assert balance.json()[0]["quantity_milli"] == 1000
+
+    repair_payload = {
+        "id": "local-repair-0001",
+        "ticket_number": "LOCAL-REP-001",
+        "branch_id": branch.json()["id"],
+        "warehouse_id": warehouse.json()["id"],
+        "device_type": "Mobile phone",
+        "issue_description": "Offline repair intake",
+        "notes": "Created while offline",
+    }
+    repair = client.post("/api/v1/repairs", headers=scoped, json=repair_payload)
+    repair_retry = client.post("/api/v1/repairs", headers=scoped, json=repair_payload)
+    assert repair.status_code == 201
+    assert repair_retry.status_code == 201
+    assert repair_retry.json()["id"] == repair.json()["id"]
