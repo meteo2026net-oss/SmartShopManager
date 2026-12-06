@@ -92,6 +92,47 @@ def create_warehouse(company_id: uuid.UUID, payload: WarehouseCreate,
             "name": warehouse.name, "code": warehouse.code}
 
 
+
+@router.get("/companies/{company_id}/stock/movements")
+def stock_movement_history(
+    company_id: uuid.UUID,
+    warehouse_id: uuid.UUID | None = None,
+    product_id: uuid.UUID | None = None,
+    limit: int = 100,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_membership(company_id, user, db)
+    if limit < 1 or limit > 250:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 250")
+    statement = (
+        select(StockMovement, Product.name, Product.sku, Warehouse.name)
+        .join(Product, Product.id == StockMovement.product_id)
+        .join(Warehouse, Warehouse.id == StockMovement.warehouse_id)
+        .where(StockMovement.company_id == company_id)
+    )
+    if warehouse_id is not None:
+        statement = statement.where(StockMovement.warehouse_id == warehouse_id)
+    if product_id is not None:
+        statement = statement.where(StockMovement.product_id == product_id)
+    rows = db.execute(
+        statement.order_by(StockMovement.created_at.desc()).limit(limit)
+    ).all()
+    return [{
+        "id": str(movement.id),
+        "branch_id": str(movement.branch_id),
+        "warehouse_id": str(movement.warehouse_id),
+        "warehouse_name": warehouse_name,
+        "product_id": str(movement.product_id),
+        "product_name": product_name,
+        "sku": sku,
+        "quantity_delta": movement.quantity_delta,
+        "movement_type": movement.movement_type,
+        "reference": movement.reference_id,
+        "created_at": movement.created_at.isoformat(),
+    } for movement, product_name, sku, warehouse_name in rows]
+
+
 @router.get("/companies/{company_id}/stock", response_model=list[StockBalance])
 def stock_balances(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_company_membership(company_id, user, db)
