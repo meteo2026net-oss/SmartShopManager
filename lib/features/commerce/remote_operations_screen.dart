@@ -1,8 +1,7 @@
 // ignore_for_file: deprecated_member_use, require_trailing_commas, prefer_interpolation_to_compose_strings
 
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart' as widgets;
 import 'package:intl/intl.dart';
 
 import 'remote_operations_repository.dart';
@@ -91,7 +90,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => Directionality(
-          textDirection: ui.TextDirection.rtl,
+          textDirection: widgets.TextDirection.rtl,
           child: AlertDialog(
             title: Text(sale ? 'إنشاء فاتورة بيع' : 'إنشاء أمر شراء'),
             content: SizedBox(
@@ -277,7 +276,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       final count = await showDialog<int>(
         context: context,
         builder: (dialogContext) => Directionality(
-          textDirection: ui.TextDirection.rtl,
+          textDirection: widgets.TextDirection.rtl,
           child: AlertDialog(
             title: Text('استلام ' + order['order_number'].toString()),
             content: TextField(
@@ -409,7 +408,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
 
   @override
   Widget build(BuildContext context) => Directionality(
-        textDirection: ui.TextDirection.rtl,
+        textDirection: widgets.TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('المبيعات والمشتريات'),
