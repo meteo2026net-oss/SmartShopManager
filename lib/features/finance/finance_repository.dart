@@ -32,14 +32,17 @@ class FinanceRepository {
     int openingBalanceMinor = 0,
     String? idempotencyKey,
   }) {
-    return _api.post('/api/v1/companies/$companyId/cash/accounts',
-      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
+    return _api.post(
+      '/api/v1/companies/$companyId/cash/accounts',
+      idempotencyKey: idempotencyKey ?? _uuid.v4(),
+      body: {
       'branch_id': branchId,
       'name': name,
       'account_type': accountType,
       'currency_code': currencyCode,
       'opening_balance_minor': openingBalanceMinor,
-    },);
+      },
+    );
   }
 
   Future<List<Map<String, dynamic>>> transactions(String companyId) =>
@@ -78,8 +81,13 @@ class FinanceRepository {
     final reader = _cacheReader;
     if (reader != null) return reader(key);
     final db = await AppDatabase.instance.database;
-    final rows = await db.query('api_response_cache',
-      columns: ['payload_json'], where: 'cache_key = ?', whereArgs: [key], limit: 1);
+    final rows = await db.query(
+      'api_response_cache',
+      columns: ['payload_json'],
+      where: 'cache_key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
     if (rows.isEmpty) return null;
     return jsonDecode(rows.first['payload_json']! as String) as Object;
   }
