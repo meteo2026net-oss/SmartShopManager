@@ -306,3 +306,66 @@ class SupplierBalanceResponse(BaseModel):
     received_cost_minor: int
     paid_minor: int
     balance_minor: int
+
+
+class RepairPartCreate(BaseModel):
+    product_id: str = Field(min_length=1, max_length=36)
+    quantity_milli: int = Field(gt=0, le=1000000000)
+    unit_price_minor: int | None = Field(default=None, ge=0)
+
+
+class RepairCreate(BaseModel):
+    ticket_number: str = Field(min_length=1, max_length=64)
+    customer_id: str | None = Field(default=None, max_length=36)
+    branch_id: str | None = Field(default=None, max_length=36)
+    warehouse_id: str = Field(min_length=1, max_length=36)
+    device_type: str = Field(min_length=2, max_length=80)
+    brand: str | None = Field(default=None, max_length=100)
+    model: str | None = Field(default=None, max_length=120)
+    serial_number: str | None = Field(default=None, max_length=120)
+    imei: str | None = Field(default=None, min_length=8, max_length=32)
+    issue_description: str = Field(min_length=3, max_length=2000)
+    estimated_cost_minor: int = Field(default=0, ge=0)
+    notes: str | None = Field(default=None, max_length=2000)
+    parts: list[RepairPartCreate] = Field(default_factory=list, max_length=100)
+
+
+class RepairTransition(BaseModel):
+    status: Literal["diagnosing", "waiting_parts", "in_progress", "completed", "delivered", "cancelled"]
+    diagnosis: str | None = Field(default=None, max_length=2000)
+    final_cost_minor: int | None = Field(default=None, ge=0)
+
+
+class RepairPartResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    product_id: str
+    description: str
+    quantity_milli: int
+    unit_price_minor: int
+    line_total_minor: int
+
+
+class RepairResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    ticket_number: str
+    customer_id: str | None
+    branch_id: str | None
+    warehouse_id: str
+    device_type: str
+    brand: str | None
+    model: str | None
+    serial_number: str | None
+    imei: str | None
+    issue_description: str
+    diagnosis: str | None
+    status: str
+    estimated_cost_minor: int
+    final_cost_minor: int | None
+    notes: str | None
+    created_at: datetime
+    completed_at: datetime | None
+    delivered_at: datetime | None
+    parts: list[RepairPartResponse]
