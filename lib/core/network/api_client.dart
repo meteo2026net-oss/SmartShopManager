@@ -18,8 +18,11 @@ class ApiClient {
   final Future<String?> Function()? _tokenProvider;
 
   Future<Map<String, dynamic>> get(String path) => _send('GET', path);
-  Future<Map<String, dynamic>> post(String path, {Map<String, dynamic>? body}) =>
-      _send('POST', path, body: body);
+  Future<Map<String, dynamic>> post(
+    String path, {
+    Map<String, dynamic>? body,
+    String? idempotencyKey,
+  }) => _send('POST', path, body: body, idempotencyKey: idempotencyKey);
   Future<Map<String, dynamic>> patch(String path, {Map<String, dynamic>? body}) =>
       _send('PATCH', path, body: body);
 
@@ -27,10 +30,14 @@ class ApiClient {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    String? idempotencyKey,
   }) async {
     final token = await _tokenProvider?.call();
     final headers = <String, String>{'Accept': 'application/json'};
     if (body != null) headers['Content-Type'] = 'application/json';
+    if (idempotencyKey != null && idempotencyKey.isNotEmpty) {
+      headers['Idempotency-Key'] = idempotencyKey;
+    }
     if (token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
     }
