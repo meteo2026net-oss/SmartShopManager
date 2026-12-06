@@ -17,6 +17,7 @@ import 'package:smart_shop_manager/features/employees/employees_screen.dart';
 import 'package:smart_shop_manager/features/commerce/remote_operations_repository.dart';
 import 'package:smart_shop_manager/features/catalog/catalog_repository.dart';
 import 'package:smart_shop_manager/features/catalog/remote_catalog_screen.dart';
+import 'package:smart_shop_manager/features/inventory/remote_stock_transfers_screen.dart';
 import 'package:smart_shop_manager/features/commerce/remote_operations_screen.dart';
 import 'package:smart_shop_manager/features/finance/finance_repository.dart';
 import 'package:smart_shop_manager/features/expenses/expenses_repository.dart';
@@ -240,6 +241,22 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
                             companyId: companyId,
                             currencyCode: currency,
                             repository: CatalogRepository(widget.api),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.swap_horiz),
+                      title: const Text('تحويلات المخزون بين الفروع'),
+                      subtitle: const Text('إنشاء التحويلات والموافقة والصرف والاستلام الجزئي'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => RemoteStockTransfersScreen(
+                            companyId: companyId,
+                            api: widget.api,
                           ),
                         ),
                       ),
