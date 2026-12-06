@@ -219,3 +219,26 @@ def test_replayed_purchase_order_creation_returns_original_order():
     purchases = client.get(url, headers=headers)
     assert purchases.status_code == 200
     assert sum(row["order_number"] == payload["order_number"] for row in purchases.json()) == 1
+ 
+def test_replayed_expense_does_not_post_duplicate_ledger_entries():
+    headers, company_id, branch, _, _ = _workspace()
+    request_headers = {**headers, "Idempotency-Key": "expense-create-retry-001"}
+    url = f"/api/v1/companies/{company_id}/expenses"
+    payload = {
+        "branch_id": branch["id"],
+        "category": "Utilities",
+        "description": "Electricity bill",
+        "amount_minor": 4200,
+        "payment_method": "cash",
+    }
+    first = client.post(url, headers=request_headers, json=payload)
+    replay = client.post(url, headers=request_headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+    changed = {**payload, "amount_minor": 5200}
+    conflict = client.post(url, headers=request_headers, json=changed)
+    assert conflict.status_code == 409
+    expenses = client.get(url, headers=headers)
+    assert expenses.status_code == 200
+    assert sum(row["id"] == first.json()["id"] for row in expenses.json()) == 1
