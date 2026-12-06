@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_company_membership
-from app.models import Branch, Company, Contact, Membership, Product, User
-from app.schemas import BranchCreate, BranchResponse, CompanyResponse, ContactCreate, ContactResponse, LoginRequest, ProductCreate, ProductResponse, TokenResponse, UserResponse, WorkspaceCreate
+from app.models import Branch, Company, Contact, Membership, Product, Sale, SaleLine, User
+from app.schemas import BranchCreate, BranchResponse, CompanyResponse, ContactCreate, ContactResponse, LoginRequest, ProductCreate, ProductResponse, SaleCreate, SaleResponse, TokenResponse, UserResponse, WorkspaceCreate
 from app.security import create_access_token, hash_password, verify_password
 
 app = FastAPI(title="SmartShopManager API", version="0.1.0", docs_url="/docs" if settings.app_env != "production" else None)
@@ -152,3 +152,88 @@ def archive_contact(contact_id: str, scope: tuple[User, str, str] = Depends(requ
     db.commit()
     db.refresh(contact)
     return contact
+
+
+@app.post(settings.api_v1_prefix + "/sales", response_model=SaleResponse, status_code=201)
+def create_sale(payload: SaleCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "sales"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    if payload.customer_id:
+        customer = db.query(Contact).filter_by(id=payload.customer_id, company_id=company_id, is_active=True).first()
+        if customer is None or customer.contact_type not in {"customer", "both"}:
+            raise HTTPException(status_code=422, detail="Customer does not belong to this company or is not active")
+    if payload.branch_id and db.query(Branch).filter_by(id=payload.branch_id, company_id=company_id).first() is None:
+        raise HTTPException(status_code=422, detail="Branch does not belong to this company")
+    product_ids = {line.product_id for line in payload.lines}
+    products = db.query(Product).filter(Product.company_id == company_id, Product.id.in_(product_ids), Product.is_active.is_(True)).all()
+    product_by_id = {product.id: product for product in products}
+    if len(product_by_id) != len(product_ids):
+        raise HTTPException(status_code=422, detail="One or more products are unavailable in this company")
+    line_values = []
+    subtotal = 0
+    for line in payload.lines:
+        product = product_by_id[line.product_id]
+        price = product.unit_price_minor if line.unit_price_minor is None else line.unit_price_minor
+        amount = (line.quantity_milli * price + 500) // 1000
+        subtotal += amount
+        line_values.append({
+            "product_id": product.id,
+            "description": product.name,
+            "quantity_milli": line.quantity_milli,
+            "unit_price_minor": price,
+            "line_total_minor": amount,
+        })
+    if payload.discount_minor > subtotal:
+        raise HTTPException(status_code=422, detail="Discount cannot exceed invoice subtotal")
+    sale = Sale(
+        company_id=company_id,
+        invoice_number=payload.invoice_number.strip(),
+        customer_id=payload.customer_id,
+        branch_id=payload.branch_id,
+        status="draft",
+        subtotal_minor=subtotal,
+        discount_minor=payload.discount_minor,
+        total_minor=subtotal - payload.discount_minor,
+        notes=payload.notes,
+    )
+    db.add(sale)
+    db.flush()
+    for values in line_values:
+        db.add(SaleLine(company_id=company_id, sale_id=sale.id, **values))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Invoice number already exists in this company") from None
+    db.refresh(sale)
+    sale.lines = db.query(SaleLine).filter_by(company_id=company_id, sale_id=sale.id).all()
+    return sale
+
+
+@app.get(settings.api_v1_prefix + "/sales", response_model=list[SaleResponse])
+def list_sales(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, _ = scope
+    sales = db.query(Sale).filter_by(company_id=company_id).order_by(Sale.created_at.desc()).limit(200).all()
+    for sale in sales:
+        sale.lines = db.query(SaleLine).filter_by(company_id=company_id, sale_id=sale.id).all()
+    return sales
+
+
+@app.post(settings.api_v1_prefix + "/sales/{sale_id}/post", response_model=SaleResponse)
+def post_sale(sale_id: str, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "sales"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    sale = db.query(Sale).filter_by(id=sale_id, company_id=company_id).first()
+    if sale is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if sale.status != "draft":
+        raise HTTPException(status_code=409, detail="Only draft invoices can be posted")
+    from app.models import utc_now
+    sale.status = "posted"
+    sale.posted_at = utc_now()
+    db.commit()
+    db.refresh(sale)
+    sale.lines = db.query(SaleLine).filter_by(company_id=company_id, sale_id=sale.id).all()
+    return sale
