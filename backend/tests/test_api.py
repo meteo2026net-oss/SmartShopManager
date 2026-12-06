@@ -103,8 +103,21 @@ def test_sales_invoice_draft_post_and_tenant_scope(client):
         "unit_price_minor": 12500, "cost_price_minor": 8000,
     })
     assert product.status_code == 201
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json={
+        "code": "SALES-MAIN", "name": "Sales warehouse"
+    })
+    assert warehouse.status_code == 201
+    opening = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 3000,
+        "movement_type": "receipt",
+        "idempotency_key": "sales-test-opening",
+    })
+    assert opening.status_code == 201
     invoice = client.post("/api/v1/sales", headers=scoped, json={
         "invoice_number": "INV-0001",
+        "warehouse_id": warehouse.json()["id"],
         "discount_minor": 500,
         "lines": [{"product_id": product.json()["id"], "quantity_milli": 2000}],
     })
@@ -116,6 +129,11 @@ def test_sales_invoice_draft_post_and_tenant_scope(client):
     assert posted.status_code == 200
     assert posted.json()["status"] == "posted"
     assert posted.json()["posted_at"] is not None
+    balances = client.get("/api/v1/inventory/balances", headers=scoped).json()
+    assert balances[0]["quantity_milli"] == 1000
+    movements = client.get("/api/v1/inventory/movements", headers=scoped)
+    assert movements.status_code == 200
+    assert len(movements.json()) == 2
     repeated = client.post(f"/api/v1/sales/{invoice.json()['id']}/post", headers=scoped)
     assert repeated.status_code == 409
     listed = client.get("/api/v1/sales", headers=scoped)
