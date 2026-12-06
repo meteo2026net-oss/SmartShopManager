@@ -255,6 +255,36 @@ def list_purchases(company_id: uuid.UUID, user: User = Depends(get_current_user)
              "status": row.status, "created_at": row.created_at.isoformat()} for row in rows]
 
 
+@router.get("/companies/{company_id}/purchases/{order_id}")
+def get_purchase(company_id: uuid.UUID, order_id: uuid.UUID,
+                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db)
+    order = db.scalar(select(PurchaseOrder).where(
+        PurchaseOrder.id == order_id, PurchaseOrder.company_id == company_id
+    ))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Purchase order not found")
+    lines = db.scalars(
+        select(PurchaseOrderLine).where(PurchaseOrderLine.order_id == order.id)
+        .order_by(PurchaseOrderLine.id)
+    ).all()
+    return {
+        "id": str(order.id),
+        "order_number": order.order_number,
+        "supplier_name": order.supplier_name,
+        "status": order.status,
+        "branch_id": str(order.branch_id),
+        "warehouse_id": str(order.warehouse_id),
+        "lines": [{
+            "id": str(line.id),
+            "product_id": str(line.product_id),
+            "quantity_ordered": line.ordered_quantity,
+            "quantity_received": line.received_quantity,
+            "unit_cost_minor": line.unit_cost_minor,
+        } for line in lines],
+    }
+
+
 @router.post("/companies/{company_id}/purchases", status_code=status.HTTP_201_CREATED)
 def create_purchase(company_id: uuid.UUID, payload: PurchaseCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
