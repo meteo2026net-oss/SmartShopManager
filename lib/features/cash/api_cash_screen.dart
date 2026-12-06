@@ -5,10 +5,11 @@ import 'package:flutter/material.dart';
 import '../../core/network/api_client.dart';
 
 class ApiCashScreen extends StatefulWidget {
-  const ApiCashScreen({required this.api, required this.companyId, super.key});
+  const ApiCashScreen({required this.api, required this.companyId, required this.currencyCode, super.key});
 
   final ApiClient api;
   final String companyId;
+  final String currencyCode;
 
   @override
   State<ApiCashScreen> createState() => _ApiCashScreenState();
@@ -56,7 +57,7 @@ class _ApiCashScreenState extends State<ApiCashScreen> {
     final form = GlobalKey<FormState>();
     final code = TextEditingController();
     final name = TextEditingController();
-    final currency = TextEditingController(text: 'GBP');
+    final currency = TextEditingController(text: widget.currencyCode);
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => Directionality(
