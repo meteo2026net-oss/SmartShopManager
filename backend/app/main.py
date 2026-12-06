@@ -516,6 +516,15 @@ def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, s
         if payload.amount_minor > due:
             raise HTTPException(status_code=409, detail=f"Receipt exceeds invoice balance of {due} minor units")
 
+    if payload.direction == "out":
+        from sqlalchemy import case, func
+        current_balance = db.query(func.coalesce(func.sum(case(
+            (CashTransaction.direction == "in", CashTransaction.amount_minor),
+            else_=-CashTransaction.amount_minor,
+        )), 0)).filter_by(company_id=company_id, cash_account_id=account.id).scalar() or 0
+        if int(current_balance) < payload.amount_minor:
+            raise HTTPException(status_code=409, detail=f"Insufficient cash balance: available {int(current_balance)} minor units")
+
     transaction = CashTransaction(
         company_id=company_id,
         cash_account_id=account.id,
