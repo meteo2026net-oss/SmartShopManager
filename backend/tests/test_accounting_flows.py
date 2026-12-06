@@ -124,3 +124,22 @@ def test_posted_journal_can_be_reversed_once_without_mutating_original():
     assert trial.status_code == 200
     assert trial.json()["is_balanced"] is True
     assert all(row["net_debit_minor"] == 0 for row in trial.json()["accounts"])
+
+def test_new_company_gets_default_chart_on_first_accounting_visit():
+    headers, company_id = create_workspace()
+    accounts = client.get(
+        f"/api/v1/companies/{company_id}/accounting/accounts",
+        headers=headers,
+    )
+    assert accounts.status_code == 200, accounts.text
+    assert len(accounts.json()) >= 9
+    codes = {row["code"] for row in accounts.json()}
+    assert {"SYS-CASH", "SYS-BANK", "SYS-AR", "SYS-INVENTORY", "SYS-SALES"} <= codes
+    trial = client.get(
+        f"/api/v1/companies/{company_id}/accounting/trial-balance",
+        headers=headers,
+    )
+    assert trial.status_code == 200
+    assert trial.json()["is_balanced"] is True
+    assert trial.json()["total_debit_minor"] == 0
+    assert trial.json()["total_credit_minor"] == 0
