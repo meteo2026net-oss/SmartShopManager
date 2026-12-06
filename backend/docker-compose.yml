@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: smartshop
       POSTGRES_USER: shop
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the deployment environment}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
     volumes:
       - smartshop_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -13,19 +13,20 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-    networks: [private]
+    networks: [app]
   api:
     build: .
     restart: unless-stopped
     env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://shop:${POSTGRES_PASSWORD}@db:5432/smartshop
     depends_on:
       db:
         condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
-    networks: [private]
+    networks: [app]
 volumes:
   smartshop_pgdata:
 networks:
-  private:
-    internal: true
+  app:
