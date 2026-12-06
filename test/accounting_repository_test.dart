@@ -110,8 +110,10 @@ void main() {
   test('AccountingRepository loads journal entry lines and totals', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'GET');
-      expect(request.url.path,
-          '/api/v1/companies/company-1/accounting/journal/entry-12');
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/accounting/journal/entry-12',
+      );
       return http.Response(
         jsonEncode({
           'id': 'entry-12',
