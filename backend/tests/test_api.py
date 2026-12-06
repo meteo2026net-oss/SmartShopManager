@@ -487,7 +487,8 @@ def test_repair_work_order_consumes_parts_only_on_completion(client):
     repeated = client.post(f"/api/v1/repairs/{repair.json()['id']}/transition", headers=scoped, json={
         "status": "completed"
     })
-    assert repeated.status_code == 409
+    assert repeated.status_code == 200
+    assert client.get("/api/v1/inventory/balances", headers=scoped).json()[0]["quantity_milli"] == 1000
     delivered = client.post(f"/api/v1/repairs/{repair.json()['id']}/transition", headers=scoped, json={
         "status": "delivered"
     })
