@@ -301,6 +301,24 @@ def test_cash_receipt_invoice_balance_and_cash_account_ledger(client):
     account_balance = client.get("/api/v1/cash-accounts/balances", headers=scoped)
     assert account_balance.status_code == 200
     assert account_balance.json()[0]["balance_minor"] == 5000
+    rejected_expense = client.post("/api/v1/cash-transactions", headers=scoped, json={
+        "cash_account_id": account.json()["id"],
+        "direction": "out",
+        "amount_minor": 6000,
+        "payment_method": "cash",
+        "idempotency_key": "cash-overdraw-01",
+    })
+    assert rejected_expense.status_code == 409
+    expense = client.post("/api/v1/cash-transactions", headers=scoped, json={
+        "cash_account_id": account.json()["id"],
+        "direction": "out",
+        "amount_minor": 4000,
+        "payment_method": "cash",
+        "idempotency_key": "cash-expense-01",
+    })
+    assert expense.status_code == 201
+    account_balance_after_expense = client.get("/api/v1/cash-accounts/balances", headers=scoped)
+    assert account_balance_after_expense.json()[0]["balance_minor"] == 1000
     customer_balance = client.get("/api/v1/customer-balances", headers=scoped)
     assert customer_balance.status_code == 200
     assert customer_balance.json()[0]["invoiced_minor"] == 10000
