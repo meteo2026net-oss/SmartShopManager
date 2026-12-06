@@ -151,3 +151,29 @@ def test_only_owner_can_appoint_an_administrator():
         "email": target_email, "role": "admin",
     })
     assert forbidden.status_code == 403
+
+
+def test_owner_can_create_additional_warehouse_for_company_branch():
+    token, company_id = register(f"{uuid4()}@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    branch = client.get(
+        f"/api/v1/companies/{company_id}/branches",
+        headers=headers,
+    ).json()[0]
+    created = client.post(
+        f"/api/v1/companies/{company_id}/warehouses",
+        headers=headers,
+        json={
+            "branch_id": branch["id"],
+            "name": "Secondary stockroom",
+            "code": "SECONDARY",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["code"] == "SECONDARY"
+    listed = client.get(
+        f"/api/v1/companies/{company_id}/warehouses?branch_id={branch['id']}",
+        headers=headers,
+    )
+    assert listed.status_code == 200
+    assert {row["code"] for row in listed.json()} >= {"MAIN", "SECONDARY"}
