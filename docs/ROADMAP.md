@@ -87,3 +87,6 @@
 
 - [x] Supplier purchase orders with partial/full receiving and atomic stock ledger integration
 - [ ] Supplier balances and purchase invoice settlement
+
+- [x] Repair tickets with lifecycle transitions and atomic spare-part stock consumption
+- [ ] Repair labor billing, warranty claims, and service history attachments
