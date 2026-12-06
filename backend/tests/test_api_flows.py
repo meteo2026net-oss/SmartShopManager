@@ -283,3 +283,30 @@ def test_stock_adjustments_and_warehouse_transfers_preserve_balances():
               "destination_warehouse_id": main_id, "product_id": product_id, "quantity": 1},
     )
     assert same_warehouse.status_code == 422
+
+
+def test_company_report_summary_is_scoped_and_handles_empty_company():
+    token, company_id = register(f"{uuid4()}@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    response = client.get(
+        f"/api/v1/companies/{company_id}/reports/summary",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "sales_count": 0,
+        "sales_total_minor": 0,
+        "sales_paid_minor": 0,
+        "sales_due_minor": 0,
+        "expenses_count": 0,
+        "expenses_total_minor": 0,
+        "purchase_orders_count": 0,
+        "stock_units_net": 0,
+        "active_repairs_count": 0,
+    }
+
+    invalid_branch = client.get(
+        f"/api/v1/companies/{company_id}/reports/summary?branch_id={uuid4()}",
+        headers=headers,
+    )
+    assert invalid_branch.status_code == 404
