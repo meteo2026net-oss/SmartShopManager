@@ -1,5 +1,7 @@
+import hashlib
+import json
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -8,8 +10,32 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..dependencies import get_current_user, require_company_membership
 from ..models import Branch, Product, StockMovement, User, Warehouse
+from ..commerce_models import IdempotencyRecord
+
 
 router = APIRouter(tags=["inventory"])
+
+
+def _request_hash(payload: BaseModel) -> str:
+    canonical = json.dumps(payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _existing_idempotency(db: Session, company_id: uuid.UUID, user_id: uuid.UUID,
+                          endpoint: str, key: str, request_hash: str):
+    record = db.scalar(select(IdempotencyRecord).where(
+        IdempotencyRecord.company_id == company_id,
+        IdempotencyRecord.user_id == user_id,
+        IdempotencyRecord.endpoint == endpoint,
+        IdempotencyRecord.key == key,
+    ))
+    if record is None:
+        return None
+    if record.request_hash != request_hash:
+        raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
+    if record.response_json is None:
+        raise HTTPException(status_code=409, detail="An identical request is still being processed")
+    return record.response_json
 
 
 class WarehouseCreate(BaseModel):
@@ -154,9 +180,23 @@ def stock_balances(company_id: uuid.UUID, user: User = Depends(get_current_user)
 
 
 @router.post("/companies/{company_id}/stock/adjustments", status_code=status.HTTP_201_CREATED)
-def adjust_stock(company_id: uuid.UUID, payload: StockAdjustment,
-                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def adjust_stock(
+    company_id: uuid.UUID,
+    payload: StockAdjustment,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
+    endpoint = f"POST:/companies/{company_id}/stock/adjustments"
+    request_hash = _request_hash(payload) if idempotency_key else None
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        replay = _existing_idempotency(db, company_id, user.id, endpoint, idempotency_key, request_hash)
+        if replay is not None:
+            return replay
     branch = db.scalar(select(Branch).where(
         Branch.id == payload.branch_id, Branch.company_id == company_id, Branch.is_active.is_(True)
     ))
@@ -182,10 +222,23 @@ def adjust_stock(company_id: uuid.UUID, payload: StockAdjustment,
         movement_type="adjustment", reference_id=payload.reason.strip(), created_by=user.id,
     )
     db.add(movement)
-    db.commit()
-    db.refresh(movement)
-    return {"movement_id": str(movement.id), "quantity_delta": payload.quantity_delta,
-            "balance": int(current) + payload.quantity_delta}
+    response = {"movement_id": str(movement.id), "quantity_delta": payload.quantity_delta,
+                "balance": int(current) + payload.quantity_delta}
+    if idempotency_key is not None:
+        db.add(IdempotencyRecord(
+            company_id=company_id, user_id=user.id, endpoint=endpoint,
+            key=idempotency_key, request_hash=request_hash, response_json=response,
+        ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key is not None:
+            replay = _existing_idempotency(db, company_id, user.id, endpoint, idempotency_key, request_hash)
+            if replay is not None:
+                return replay
+        raise HTTPException(status_code=409, detail="Stock adjustment conflicts with an existing operation") from None
+    return response
 
 
 @router.post("/companies/{company_id}/stock/transfers", status_code=status.HTTP_201_CREATED)
