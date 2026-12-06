@@ -10,6 +10,53 @@ import 'package:smart_shop_manager/core/network/api_client.dart';
 import 'package:smart_shop_manager/features/commerce/remote_operations_repository.dart';
 
 void main() {
+  test('RemoteOperationsRepository loads invoice details and submits sales returns', () async {
+    var requests = 0;
+    final mock = MockClient((request) async {
+      requests += 1;
+      if (request.method == 'GET') {
+        expect(request.url.path, '/api/v1/companies/company-1/sales/invoice-9');
+        return http.Response(jsonEncode({
+          'id': 'invoice-9',
+          'lines': [
+            {'id': 'line-9', 'returnable_quantity': 2},
+          ],
+        }), 200);
+      }
+      expect(request.method, 'POST');
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/sales/invoice-9/returns',
+      );
+      expect(request.headers['idempotency-key'], isNotEmpty);
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['return_number'], 'RET-9');
+      expect(body['reason'], 'Unopened item');
+      expect(body['refund_method'], 'cash');
+      expect(body['lines'], [
+        {'invoice_line_id': 'line-9', 'quantity': 1},
+      ]);
+      return http.Response(jsonEncode({'refunded_minor': 1200}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+
+    final detail = await repository.salesDetail('company-1', 'invoice-9');
+    expect((detail['lines'] as List).length, 1);
+    final result = await repository.createSalesReturn(
+      'company-1',
+      'invoice-9',
+      returnNumber: 'RET-9',
+      reason: 'Unopened item',
+      refundMethod: 'cash',
+      invoiceLineId: 'line-9',
+      quantity: 1,
+    );
+    expect(result['refunded_minor'], 1200);
+    expect(requests, 2);
+    api.close();
+  });
+
   test('RemoteOperationsRepository collects a partial invoice payment', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
