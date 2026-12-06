@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..accounting_service import ensure_default_chart, post_system_journal
 from ..database import get_db
 from ..dependencies import get_current_user, require_company_membership
 from ..models import Branch, Product, StockMovement, User, Warehouse
@@ -155,12 +156,50 @@ def create_sale(company_id: uuid.UUID, payload: SaleCreate, user: User = Depends
                 product_id=product_id, quantity_delta=-quantity, movement_type="sale",
                 reference_id=invoice.invoice_number, created_by=user.id,
             ))
+        accounts = ensure_default_chart(db, company_id)
+        if total > 0:
+            post_system_journal(
+                db, company_id=company_id, user_id=user.id,
+                entry_number=f"SYS-SALE-{invoice.id.hex}",
+                description=f"Sales invoice {invoice.invoice_number}",
+                reference=invoice.invoice_number,
+                lines=[
+                    (accounts["SYS-AR"], total, 0),
+                    (accounts["SYS-SALES"], 0, total),
+                ],
+            )
+        cost_total = sum(
+            products[product_id].cost_price_minor * quantity
+            for product_id, quantity in quantities.items()
+        )
+        if cost_total > 0:
+            post_system_journal(
+                db, company_id=company_id, user_id=user.id,
+                entry_number=f"SYS-COGS-{invoice.id.hex}",
+                description=f"Cost of goods sold for {invoice.invoice_number}",
+                reference=invoice.invoice_number,
+                lines=[
+                    (accounts["SYS-COGS"], cost_total, 0),
+                    (accounts["SYS-INVENTORY"], 0, cost_total),
+                ],
+            )
         if payload.initial_payment_minor:
             db.add(InvoicePayment(
                 company_id=company_id, invoice_id=invoice.id,
                 amount_minor=payload.initial_payment_minor, method=payload.payment_method,
                 received_by=user.id,
             ))
+            cash_account = accounts["SYS-CASH"] if payload.payment_method == "cash" else accounts["SYS-BANK"]
+            post_system_journal(
+                db, company_id=company_id, user_id=user.id,
+                entry_number=f"SYS-RECEIPT-{invoice.id.hex}",
+                description=f"Initial payment for {invoice.invoice_number}",
+                reference=invoice.invoice_number,
+                lines=[
+                    (cash_account, payload.initial_payment_minor, 0),
+                    (accounts["SYS-AR"], 0, payload.initial_payment_minor),
+                ],
+            )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -190,6 +229,18 @@ def add_invoice_payment(company_id: uuid.UUID, invoice_id: uuid.UUID, payload: P
     invoice.paid_minor += payload.amount_minor
     invoice.status = "paid" if invoice.paid_minor == invoice.total_minor else "partial"
     db.add(payment)
+    accounts = ensure_default_chart(db, company_id)
+    cash_account = accounts["SYS-CASH"] if payload.method == "cash" else accounts["SYS-BANK"]
+    post_system_journal(
+        db, company_id=company_id, user_id=user.id,
+        entry_number=f"SYS-PAY-{uuid.uuid4().hex}",
+        description=f"Payment received for {invoice.invoice_number}",
+        reference=payload.reference or invoice.invoice_number,
+        lines=[
+            (cash_account, payload.amount_minor, 0),
+            (accounts["SYS-AR"], 0, payload.amount_minor),
+        ],
+    )
     db.commit()
     return {"invoice_id": str(invoice.id), "paid_minor": invoice.paid_minor,
             "outstanding_minor": invoice.total_minor - invoice.paid_minor, "status": invoice.status}
@@ -255,13 +306,27 @@ def receive_purchase(company_id: uuid.UUID, order_id: uuid.UUID, payload: Purcha
             raise HTTPException(status_code=409, detail="Receipt exceeds the outstanding ordered quantity")
         lines.append((line, item.quantity))
 
+    receipt_cost = 0
     for line, quantity in lines:
         line.received_quantity += quantity
+        receipt_cost += quantity * line.unit_cost_minor
         db.add(StockMovement(
             company_id=company_id, branch_id=order.branch_id, warehouse_id=order.warehouse_id,
             product_id=line.product_id, quantity_delta=quantity, movement_type="purchase_receipt",
             reference_id=payload.reference or order.order_number, created_by=user.id,
         ))
+    if receipt_cost > 0:
+        accounts = ensure_default_chart(db, company_id)
+        post_system_journal(
+            db, company_id=company_id, user_id=user.id,
+            entry_number=f"SYS-PURCHASE-{uuid.uuid4().hex}",
+            description=f"Inventory received for {order.order_number}",
+            reference=payload.reference or order.order_number,
+            lines=[
+                (accounts["SYS-INVENTORY"], receipt_cost, 0),
+                (accounts["SYS-AP"], 0, receipt_cost),
+            ],
+        )
     all_lines = db.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.order_id == order.id)).all()
     order.status = "received" if all(line.received_quantity == line.ordered_quantity for line in all_lines) else "partially_received"
     db.commit()
@@ -293,6 +358,18 @@ def create_expense(company_id: uuid.UUID, payload: ExpenseCreate, user: User = D
         payment_method=payload.payment_method, created_by=user.id,
     )
     db.add(expense)
+    accounts = ensure_default_chart(db, company_id)
+    cash_account = accounts["SYS-CASH"] if payload.payment_method == "cash" else accounts["SYS-BANK"]
+    post_system_journal(
+        db, company_id=company_id, user_id=user.id,
+        entry_number=f"SYS-EXPENSE-{expense.id.hex}",
+        description=expense.description,
+        reference=str(expense.id),
+        lines=[
+            (accounts["SYS-EXPENSES"], expense.amount_minor, 0),
+            (cash_account, 0, expense.amount_minor),
+        ],
+    )
     db.commit()
     db.refresh(expense)
     return {"id": str(expense.id), "amount_minor": expense.amount_minor, "category": expense.category}
