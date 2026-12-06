@@ -145,3 +145,71 @@ def test_sales_reject_cross_company_products_and_excess_discount(client):
         "lines": [{"product_id": own_product.json()["id"], "quantity_milli": 1000}],
     })
     assert too_much_discount.status_code == 422
+
+
+def test_stock_ledger_receipts_issues_balances_and_idempotency(client):
+    headers, company_id = create_workspace(client, "inventory-owner@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    product = client.post("/api/v1/products", headers=scoped, json={
+        "sku": "STOCK-001", "name": "Stock phone", "unit_price_minor": 10000
+    })
+    assert product.status_code == 201
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json={
+        "code": "MAIN", "name": "Main warehouse"
+    })
+    assert warehouse.status_code == 201
+    payload = {
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 5000,
+        "movement_type": "receipt",
+        "reference": "OPENING-001",
+        "idempotency_key": "inventory-receipt-001",
+    }
+    received = client.post("/api/v1/inventory/movements", headers=scoped, json=payload)
+    assert received.status_code == 201
+    repeated = client.post("/api/v1/inventory/movements", headers=scoped, json=payload)
+    assert repeated.status_code == 201
+    assert repeated.json()["id"] == received.json()["id"]
+    issue = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": -2000,
+        "movement_type": "issue",
+        "idempotency_key": "inventory-issue-001",
+    })
+    assert issue.status_code == 201
+    balances = client.get("/api/v1/inventory/balances", headers=scoped)
+    assert balances.status_code == 200
+    assert balances.json() == [{
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_milli": 3000,
+    }]
+    insufficient = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": -4000,
+        "movement_type": "issue",
+    })
+    assert insufficient.status_code == 409
+
+
+def test_stock_ledger_rejects_cross_company_product_and_warehouse(client):
+    first_headers, first_company = create_workspace(client, "inventory-first@example.com")
+    first_scope = {**first_headers, "X-Company-ID": first_company}
+    product = client.post("/api/v1/products", headers=first_scope, json={
+        "sku": "PRIVATE-STOCK", "name": "Private stock"
+    })
+    warehouse = client.post("/api/v1/warehouses", headers=first_scope, json={
+        "code": "PRIVATE", "name": "Private warehouse"
+    })
+    second_headers, second_company = create_workspace(client, "inventory-second@example.com")
+    second_scope = {**second_headers, "X-Company-ID": second_company}
+    response = client.post("/api/v1/inventory/movements", headers=second_scope, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 1000,
+        "movement_type": "receipt",
+    })
+    assert response.status_code == 422
