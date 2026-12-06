@@ -330,9 +330,34 @@ def create_sale(
 
 
 @router.post("/companies/{company_id}/sales/{invoice_id}/payments", status_code=status.HTTP_201_CREATED)
-def add_invoice_payment(company_id: uuid.UUID, invoice_id: uuid.UUID, payload: PaymentInput,
-                        user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def add_invoice_payment(
+    company_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    payload: PaymentInput,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "cashier", "accountant"})
+    endpoint = f"POST:/companies/{company_id}/sales/{invoice_id}/payments"
+    request_hash = _idempotency_hash(payload) if idempotency_key else None
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        prior = db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.company_id == company_id,
+            IdempotencyRecord.user_id == user.id,
+            IdempotencyRecord.endpoint == endpoint,
+            IdempotencyRecord.key == idempotency_key,
+        ))
+        if prior is not None:
+            if prior.request_hash != request_hash:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
+            if prior.response_json is None:
+                raise HTTPException(status_code=409, detail="An identical request is still being processed")
+            return prior.response_json
+
     invoice = db.scalar(select(SalesInvoice).where(
         SalesInvoice.id == invoice_id, SalesInvoice.company_id == company_id
     ).with_for_update())
@@ -348,6 +373,13 @@ def add_invoice_payment(company_id: uuid.UUID, invoice_id: uuid.UUID, payload: P
     invoice.paid_minor += payload.amount_minor
     invoice.status = "paid" if invoice.paid_minor == invoice.total_minor else "partial"
     db.add(payment)
+    record = None
+    if idempotency_key is not None:
+        record = IdempotencyRecord(
+            company_id=company_id, user_id=user.id, endpoint=endpoint,
+            key=idempotency_key, request_hash=request_hash,
+        )
+        db.add(record)
     accounts = ensure_default_chart(db, company_id)
     cash_account = accounts["SYS-CASH"] if payload.method == "cash" else accounts["SYS-BANK"]
     post_system_journal(
@@ -360,9 +392,29 @@ def add_invoice_payment(company_id: uuid.UUID, invoice_id: uuid.UUID, payload: P
             (accounts["SYS-AR"], 0, payload.amount_minor),
         ],
     )
-    db.commit()
-    return {"invoice_id": str(invoice.id), "paid_minor": invoice.paid_minor,
-            "outstanding_minor": invoice.total_minor - invoice.paid_minor, "status": invoice.status}
+    response = {
+        "invoice_id": str(invoice.id), "paid_minor": invoice.paid_minor,
+        "outstanding_minor": invoice.total_minor - invoice.paid_minor, "status": invoice.status,
+    }
+    if record is not None:
+        record.response_json = response
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key is not None:
+            prior = db.scalar(select(IdempotencyRecord).where(
+                IdempotencyRecord.company_id == company_id,
+                IdempotencyRecord.user_id == user.id,
+                IdempotencyRecord.endpoint == endpoint,
+                IdempotencyRecord.key == idempotency_key,
+            ))
+            if prior is not None and prior.request_hash == request_hash and prior.response_json is not None:
+                return prior.response_json
+            if prior is not None:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request") from None
+        raise HTTPException(status_code=409, detail="Payment conflicts with an existing operation") from None
+    return response
 
 
 @router.get("/companies/{company_id}/purchases")
