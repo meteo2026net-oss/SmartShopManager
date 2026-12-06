@@ -26,6 +26,7 @@ class RemoteCashScreen extends StatefulWidget {
 
 class _RemoteCashScreenState extends State<RemoteCashScreen> {
   late Future<_CashData> _future;
+  String _directionFilter = 'all';
   @override
   void initState() {
     super.initState();
@@ -35,7 +36,10 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
   Future<_CashData> _load() async {
     final values = await Future.wait([
       widget.repository.accounts(widget.companyId),
-      widget.repository.transactions(widget.companyId),
+      widget.repository.transactions(
+        widget.companyId,
+        direction: _directionFilter == 'all' ? null : _directionFilter,
+      ),
       widget.loadBranches(),
     ]);
     return _CashData(
@@ -301,7 +305,29 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
                       ),
                     ),
                   const Divider(height: 28),
-                  Text('آخر الحركات', style: Theme.of(context).textTheme.titleLarge),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('آخر الحركات', style: Theme.of(context).textTheme.titleLarge),
+                      ),
+                      DropdownButton<String>(
+                        value: _directionFilter,
+                        underline: const SizedBox.shrink(),
+                        items: const [
+                          DropdownMenuItem(value: 'all', child: Text('الكل')),
+                          DropdownMenuItem(value: 'in', child: Text('مقبوضات')),
+                          DropdownMenuItem(value: 'out', child: Text('مدفوعات')),
+                        ],
+                        onChanged: (value) {
+                          if (value == null || value == _directionFilter) return;
+                          setState(() {
+                            _directionFilter = value;
+                            _future = _load();
+                          });
+                        },
+                      ),
+                    ],
+                  ),
                   if (data.transactions.isEmpty) const ListTile(title: Text('لا توجد حركات مسجلة')),
                   for (final row in data.transactions)
                     ListTile(
