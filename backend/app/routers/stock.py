@@ -25,6 +25,19 @@ class StockBalance(BaseModel):
     quantity: int
 
 
+@router.get("/companies/{company_id}/warehouses")
+def list_warehouses(company_id: uuid.UUID, branch_id: uuid.UUID | None = None,
+                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db)
+    statement = select(Warehouse).where(Warehouse.company_id == company_id)
+    if branch_id is not None:
+        statement = statement.where(Warehouse.branch_id == branch_id)
+    return [
+        {"id": str(row.id), "branch_id": str(row.branch_id), "name": row.name, "code": row.code}
+        for row in db.scalars(statement.order_by(Warehouse.name)).all()
+    ]
+
+
 @router.get("/companies/{company_id}/stock", response_model=list[StockBalance])
 def stock_balances(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_company_membership(company_id, user, db)
