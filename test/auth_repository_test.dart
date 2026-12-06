@@ -26,15 +26,21 @@ void main() {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
       expect(request.url.path, '/api/v1/auth/token');
-      expect(jsonDecode(request.body), {
-        'email': 'owner@example.com',
-        'password': 'correct-password',
-      });
-      return http.Response(jsonEncode({
-        'access_token': 'signed-access-token',
-        'token_type': 'bearer',
-        'expires_in': 1800,
-      }), 200);
+      expect(
+        jsonDecode(request.body),
+        {
+          'email': 'owner@example.com',
+          'password': 'correct-password',
+        },
+      );
+      return http.Response(
+        jsonEncode({
+          'access_token': 'signed-access-token',
+          'token_type': 'bearer',
+          'expires_in': 1800,
+        }),
+        200,
+      );
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
     final auth = AuthRepository(api: api, sessionStore: session);
@@ -52,14 +58,20 @@ void main() {
     final session = MemorySessionStore();
     final mock = MockClient((request) async {
       expect(request.url.path, '/api/v1/auth/register');
-      expect(jsonDecode(request.body), {
-        'display_name': 'Store Owner',
-        'email': 'owner@example.com',
-        'password': 'correct-password',
-        'company_name': 'Main Store',
-        'base_currency': 'GBP',
-      });
-      return http.Response(jsonEncode({'access_token': 'new-token'}), 201);
+      expect(
+        jsonDecode(request.body),
+        {
+          'display_name': 'Store Owner',
+          'email': 'owner@example.com',
+          'password': 'correct-password',
+          'company_name': 'Main Store',
+          'base_currency': 'GBP',
+        },
+      );
+      return http.Response(
+        jsonEncode({'access_token': 'new-token'}),
+        201,
+      );
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
     final auth = AuthRepository(api: api, sessionStore: session);
