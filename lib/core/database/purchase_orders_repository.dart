@@ -282,7 +282,6 @@ class PurchaseOrdersRepository {
           now: now,
         );
       }
-      await _enqueue(txn, companyId, purchaseOrderId, 'update', now);
     });
     return resultingStatus;
   }
