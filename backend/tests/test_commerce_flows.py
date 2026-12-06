@@ -1,0 +1,96 @@
+from uuid import UUID, uuid4
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.database import SessionLocal
+from app.models import Warehouse
+from app.commerce_models import PurchaseOrderLine
+
+client = TestClient(app)
+
+
+def workspace():
+    email = f"{uuid4()}@example.com"
+    response = client.post("/api/v1/auth/register", json={
+        "display_name": "Commerce Owner", "email": email,
+        "password": "safe-test-password-2026", "company_name": "Commerce Shop",
+        "base_currency": "GBP",
+    })
+    assert response.status_code == 201, response.text
+    headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+    company_id = client.get("/api/v1/companies", headers=headers).json()[0]["id"]
+    branch = client.get(f"/api/v1/companies/{company_id}/branches", headers=headers).json()[0]
+    with SessionLocal() as db:
+        warehouse = db.query(Warehouse).filter_by(
+            company_id=UUID(company_id), branch_id=UUID(branch["id"])
+        ).one()
+        warehouse_id = str(warehouse.id)
+    product = client.post(f"/api/v1/companies/{company_id}/products", headers=headers, json={
+        "sku": f"SKU-{uuid4().hex[:8]}", "name": "Commerce item",
+        "unit_price_minor": 1000, "cost_price_minor": 400,
+    })
+    assert product.status_code == 201, product.text
+    return headers, company_id, branch, warehouse_id, product.json()["id"]
+
+
+def test_sale_decrements_stock_and_records_partial_payment():
+    headers, company_id, branch, warehouse_id, product_id = workspace()
+    receipt = client.post(f"/api/v1/companies/{company_id}/stock/receipts", headers=headers, json={
+        "branch_id": branch["id"], "warehouse_id": warehouse_id,
+        "product_id": product_id, "quantity": 10,
+    })
+    assert receipt.status_code == 201, receipt.text
+    sale = client.post(f"/api/v1/companies/{company_id}/sales", headers=headers, json={
+        "branch_id": branch["id"], "warehouse_id": warehouse_id,
+        "invoice_number": f"INV-{uuid4().hex[:8]}", "discount_minor": 0,
+        "lines": [{"product_id": product_id, "quantity": 3, "unit_price_minor": 1000}],
+        "initial_payment_minor": 1000, "payment_method": "cash",
+    })
+    assert sale.status_code == 201, sale.text
+    assert sale.json()["status"] == "partial"
+    assert sale.json()["total_minor"] == 3000
+    balances = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers).json()
+    assert balances[0]["quantity"] == 7
+
+
+def test_purchase_receipts_are_partial_and_cannot_over_receive():
+    headers, company_id, branch, warehouse_id, product_id = workspace()
+    order = client.post(f"/api/v1/companies/{company_id}/purchases", headers=headers, json={
+        "branch_id": branch["id"], "warehouse_id": warehouse_id,
+        "order_number": f"PO-{uuid4().hex[:8]}", "supplier_name": "Test Supplier",
+        "lines": [{"product_id": product_id, "quantity": 8, "unit_cost_minor": 400}],
+    })
+    assert order.status_code == 201, order.text
+    with SessionLocal() as db:
+        line = db.query(PurchaseOrderLine).filter_by(order_id=UUID(order.json()["id"])).one()
+        line_id = str(line.id)
+    first = client.post(
+        f"/api/v1/companies/{company_id}/purchases/{order.json()['id']}/receipts",
+        headers=headers, json={"lines": [{"order_line_id": line_id, "quantity": 3}]},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "partially_received"
+    excess = client.post(
+        f"/api/v1/companies/{company_id}/purchases/{order.json()['id']}/receipts",
+        headers=headers, json={"lines": [{"order_line_id": line_id, "quantity": 6}]},
+    )
+    assert excess.status_code == 409
+    final = client.post(
+        f"/api/v1/companies/{company_id}/purchases/{order.json()['id']}/receipts",
+        headers=headers, json={"lines": [{"order_line_id": line_id, "quantity": 5}]},
+    )
+    assert final.status_code == 200, final.text
+    assert final.json()["status"] == "received"
+
+
+def test_operating_expense_is_company_scoped_and_listed():
+    headers, company_id, branch, _, _ = workspace()
+    created = client.post(f"/api/v1/companies/{company_id}/expenses", headers=headers, json={
+        "branch_id": branch["id"], "category": "rent", "description": "Monthly shop rent",
+        "amount_minor": 85000, "payment_method": "bank_transfer",
+    })
+    assert created.status_code == 201, created.text
+    listed = client.get(f"/api/v1/companies/{company_id}/expenses", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()[0]["amount_minor"] == 85000
