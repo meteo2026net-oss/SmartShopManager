@@ -168,8 +168,6 @@ void main() {
     api.close();
   });
 
-}
-
 
   test('RemoteOperationsRepository sends idempotent purchase receipt requests', () async {
     final mock = MockClient((request) async {
@@ -227,3 +225,4 @@ void main() {
     expect(result['id'], 'order-1');
     api.close();
   });
+}
