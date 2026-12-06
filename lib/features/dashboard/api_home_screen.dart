@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/network/api_client.dart';
 import '../contacts/api_contacts_screen.dart';
 import '../cash/api_cash_screen.dart';
+import '../purchases/api_purchases_screen.dart';
 import '../inventory/api_inventory_screen.dart';
 import '../sales/api_sales_screen.dart';
 
@@ -135,6 +136,18 @@ class _ApiHomeScreenState extends State<ApiHomeScreen> {
                     companyId: widget.company['id'] as String,
                     currencyCode: widget.company['base_currency']?.toString() ?? 'USD',
                   ),
+                )),
+              )),
+              const SizedBox(height: 16),
+              Text('المشتريات والموردون', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Card(child: ListTile(
+                leading: const Icon(Icons.shopping_cart_outlined),
+                title: const Text('أوامر الشراء والاستلام'),
+                subtitle: const Text('إنشاء أوامر الشراء والاستلام الجزئي أو الكامل للمستودعات'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => ApiPurchasesScreen(api: widget.api, companyId: widget.company['id'] as String),
                 )),
               )),
               const SizedBox(height: 16),
