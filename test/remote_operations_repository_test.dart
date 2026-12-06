@@ -140,6 +140,59 @@ void main() {
     api.close();
   });
 
+  test('commerce writes generate idempotency keys when callers omit them', () async {
+    final paths = <String>[];
+    final mock = MockClient((request) async {
+      paths.add(request.url.path);
+      expect(request.headers['idempotency-key'], isNotEmpty);
+      return http.Response(jsonEncode({'id': 'created'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+
+    await repository.createSale(
+      'company-1',
+      branchId: 'branch-1',
+      warehouseId: 'warehouse-1',
+      invoiceNumber: 'INV-IDEMPOTENT',
+      productId: 'product-1',
+      quantity: 1,
+      unitPriceMinor: 1000,
+      initialPaymentMinor: 0,
+      paymentMethod: 'cash',
+    );
+    await repository.createPurchase(
+      'company-1',
+      branchId: 'branch-1',
+      warehouseId: 'warehouse-1',
+      orderNumber: 'PO-IDEMPOTENT',
+      supplierName: 'Supplier',
+      productId: 'product-1',
+      quantity: 1,
+      unitCostMinor: 500,
+    );
+    await repository.receivePurchase(
+      'company-1',
+      'order-1',
+      orderLineId: 'line-1',
+      quantity: 1,
+    );
+    await repository.addPayment(
+      'company-1',
+      'invoice-1',
+      amountMinor: 500,
+      method: 'cash',
+    );
+
+    expect(paths, [
+      '/api/v1/companies/company-1/sales',
+      '/api/v1/companies/company-1/purchases',
+      '/api/v1/companies/company-1/purchases/order-1/receipts',
+      '/api/v1/companies/company-1/sales/invoice-1/payments',
+    ]);
+    api.close();
+  });
+
   test('RemoteOperationsRepository sends atomic warehouse transfer request', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
