@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.database import SessionLocal
 from app.main import app
-from app.models import Warehouse
+from app.models import PurchaseOrderLine, Warehouse
 
 client = TestClient(app)
 
@@ -165,3 +165,32 @@ def test_replayed_stock_transfer_moves_inventory_only_once():
     quantities = {row["warehouse_id"]: row["quantity"] for row in balances.json()}
     assert quantities[source_warehouse_id] == 5
     assert quantities[destination_id] == 3
+
+
+def test_replayed_purchase_receipt_does_not_add_stock_or_accounting_twice():
+    headers, company_id, branch, warehouse_id, product_id = _workspace()
+    order = client.post(f"/api/v1/companies/{company_id}/purchases", headers=headers, json={
+        "branch_id": branch["id"],
+        "warehouse_id": warehouse_id,
+        "order_number": f"IDEM-PO-{uuid4().hex[:8]}",
+        "supplier_name": "Idempotent Supplier",
+        "lines": [{"product_id": product_id, "quantity": 6, "unit_cost_minor": 450}],
+    })
+    assert order.status_code == 201, order.text
+    with SessionLocal() as db:
+        line = db.query(PurchaseOrderLine).filter_by(order_id=UUID(order.json()["id"])).one()
+        line_id = str(line.id)
+    receipt_headers = {**headers, "Idempotency-Key": "purchase-receipt-retry-001"}
+    url = f"/api/v1/companies/{company_id}/purchases/{order.json()['id']}/receipts"
+    payload = {"lines": [{"order_line_id": line_id, "quantity": 4}], "reference": "delivery-001"}
+    first = client.post(url, headers=receipt_headers, json=payload)
+    replay = client.post(url, headers=receipt_headers, json=payload)
+    assert first.status_code == 200, first.text
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == first.json()
+    stock = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers)
+    assert stock.status_code == 200
+    assert stock.json()[0]["quantity"] == 8
+    trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
+    assert trial.status_code == 200
+    assert trial.json()["is_balanced"] is True
