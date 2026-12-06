@@ -40,7 +40,7 @@ class SyncOutboxRepository {
         'entity_type': entityType,
         'entity_id': entityId,
         'operation': operation,
-        'payload_json': jsonEncode(payload),
+        'payload_json': _canonicalJson(payload),
         'created_at': now,
         'updated_at': now,
         'attempt_count': 0,
@@ -113,7 +113,8 @@ class SyncOutboxRepository {
           claimed.add(SyncOutboxEntry.fromMap({
             ...row,
             'state': 'sending',
-          },));
+          },
+          ));
         }
       }
       return claimed;
@@ -322,4 +323,19 @@ class SyncOutboxWorker {
       deadLettered: deadLettered,
     );
   }
+}
+
+String _canonicalJson(Object? value) {
+  Object? normalize(Object? item) {
+    if (item is Map) {
+      final keys = item.keys.map((key) => key.toString()).toList()..sort();
+      return <String, Object?>{
+        for (final key in keys) key: normalize(item[key]),
+      };
+    }
+    if (item is List) return item.map(normalize).toList(growable: false);
+    return item;
+  }
+
+  return jsonEncode(normalize(value));
 }
