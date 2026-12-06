@@ -61,6 +61,10 @@ class MemberRoleUpdate(BaseModel):
     role: str = Field(pattern="^(admin|manager|cashier|stock_clerk|technician|accountant|viewer)$")
 
 
+class MemberActiveUpdate(BaseModel):
+    is_active: bool
+
+
 @router.get("/companies/{company_id}/members")
 def list_company_members(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager"})
@@ -123,3 +127,35 @@ def update_company_member_role(company_id: uuid.UUID, membership_id: uuid.UUID, 
     membership.role = payload.role
     db.commit()
     return {"membership_id": str(membership.id), "role": membership.role}
+
+
+@router.patch("/companies/{company_id}/members/{membership_id}/active")
+def update_company_member_active(
+    company_id: uuid.UUID,
+    membership_id: uuid.UUID,
+    payload: MemberActiveUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    caller = require_company_membership(company_id, user, db, {"owner", "admin"})
+    membership = db.scalar(
+        select(Membership)
+        .where(Membership.id == membership_id, Membership.company_id == company_id)
+        .with_for_update()
+    )
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Company membership not found")
+    if membership.role == "owner":
+        raise HTTPException(status_code=409, detail="The company owner cannot be deactivated")
+    if membership.user_id == user.id:
+        raise HTTPException(status_code=409, detail="You cannot deactivate your own company membership")
+    if membership.role == "admin" and caller.role != "owner":
+        raise HTTPException(status_code=403, detail="Only the owner can change an administrator's access")
+    membership.is_active = payload.is_active
+    db.commit()
+    db.refresh(membership)
+    return {
+        "membership_id": str(membership.id),
+        "user_id": str(membership.user_id),
+        "is_active": membership.is_active,
+    }
