@@ -295,7 +295,7 @@ def test_cash_receipt_invoice_balance_and_cash_account_ledger(client):
     assert repeated.status_code == 201
     assert repeated.json()["id"] == payment.json()["id"]
     overpayment = client.post("/api/v1/cash-transactions", headers=scoped, json={
-        **payment_payload, "amount_minor": 1, "idempotency_key": "cash-invoice-payment-02"
+        **payment_payload, "amount_minor": 5001, "idempotency_key": "cash-invoice-payment-02"
     })
     assert overpayment.status_code == 409
     account_balance = client.get("/api/v1/cash-accounts/balances", headers=scoped)
