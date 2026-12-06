@@ -22,8 +22,9 @@ class CommerceRepository {
     int initialPaymentMinor = 0,
     String paymentMethod = 'cash',
     String? customerName,
+    String? idempotencyKey,
   }) {
-    return _api.post('/api/v1/companies/$companyId/sales', body: {
+    return _api.post('/api/v1/companies/$companyId/sales', idempotencyKey: idempotencyKey, body: {
       'branch_id': branchId,
       'warehouse_id': warehouseId,
       'invoice_number': invoiceNumber,
@@ -41,9 +42,11 @@ class CommerceRepository {
     required int amountMinor,
     required String method,
     String? reference,
+    String? idempotencyKey,
   }) {
     return _api.post(
       '/api/v1/companies/$companyId/sales/$invoiceId/payments',
+      idempotencyKey: idempotencyKey,
       body: {
         'amount_minor': amountMinor,
         'method': method,
@@ -64,8 +67,9 @@ class CommerceRepository {
     required String orderNumber,
     required String supplierName,
     required List<Map<String, dynamic>> lines,
+    String? idempotencyKey,
   }) {
-    return _api.post('/api/v1/companies/$companyId/purchases', body: {
+    return _api.post('/api/v1/companies/$companyId/purchases', idempotencyKey: idempotencyKey, body: {
       'branch_id': branchId,
       'warehouse_id': warehouseId,
       'order_number': orderNumber,
@@ -79,9 +83,11 @@ class CommerceRepository {
     String orderId, {
     required List<Map<String, dynamic>> lines,
     String? reference,
+    String? idempotencyKey,
   }) {
     return _api.post(
       '/api/v1/companies/$companyId/purchases/$orderId/receipts',
+      idempotencyKey: idempotencyKey,
       body: {'lines': lines, 'reference': reference},
     );
   }
@@ -98,8 +104,9 @@ class CommerceRepository {
     required String description,
     required int amountMinor,
     required String paymentMethod,
+    String? idempotencyKey,
   }) {
-    return _api.post('/api/v1/companies/$companyId/expenses', body: {
+    return _api.post('/api/v1/companies/$companyId/expenses', idempotencyKey: idempotencyKey, body: {
       'branch_id': branchId,
       'category': category,
       'description': description,
