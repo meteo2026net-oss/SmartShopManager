@@ -119,6 +119,25 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     }
   }
 
+  Future<void> _changeRole(Map<String, dynamic> employee, String role) async {
+    final membershipId = employee['membership_id']?.toString();
+    if (membershipId == null || membershipId.isEmpty) return;
+    try {
+      await widget.repository.updateRole(
+        widget.companyId,
+        membershipId,
+        role: role,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تغيير الصلاحية: ' + error.toString())),
+        );
+      }
+    }
+  }
+
   String _roleLabel(String role) {
     const labels = {
       'owner': 'مالك',
@@ -184,10 +203,18 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                     ),
                     title: Text(name?.isNotEmpty == true ? name! : email),
                     subtitle: Text(email + ' · ' + _roleLabel(role)),
-                    trailing: Icon(
-                      employee['is_active'] == true
-                          ? Icons.verified_user_outlined
-                          : Icons.person_off_outlined,
+                    trailing: PopupMenuButton<String>(
+                      tooltip: 'تغيير الدور',
+                      onSelected: (value) => _changeRole(employee, value),
+                      itemBuilder: (context) => _roles.map((value) => PopupMenuItem(
+                        value: value,
+                        child: Text(_roleLabel(value)),
+                      )).toList(),
+                      icon: Icon(
+                        employee['is_active'] == true
+                            ? Icons.verified_user_outlined
+                            : Icons.person_off_outlined,
+                      ),
                     ),
                   );
                 },
