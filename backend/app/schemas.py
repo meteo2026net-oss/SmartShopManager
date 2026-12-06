@@ -65,3 +65,30 @@ class ProductResponse(BaseModel):
     unit_price_minor: int
     cost_price_minor: int
     is_active: bool
+
+
+from typing import Literal
+
+
+class ContactCreate(BaseModel):
+    contact_type: Literal["customer", "supplier", "both"]
+    name: str = Field(min_length=2, max_length=180)
+    phone: str | None = Field(default=None, max_length=40)
+    email: EmailStr | None = None
+    address: str | None = Field(default=None, max_length=500)
+    tax_number: str | None = Field(default=None, max_length=80)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class ContactResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    contact_type: str
+    name: str
+    phone: str | None
+    email: str | None
+    address: str | None
+    tax_number: str | None
+    notes: str | None
+    is_active: bool
