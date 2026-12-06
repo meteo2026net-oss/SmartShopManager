@@ -1,0 +1,99 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
+import 'package:http/http.dart' as http;
+import 'package:smart_shop_manager/core/database/cash_outbox_sender.dart';
+import 'package:smart_shop_manager/core/database/sync_outbox_repository.dart';
+import 'package:smart_shop_manager/core/network/api_client.dart';
+
+SyncOutboxEntry entry({
+  required String entityType,
+  required Map<String, dynamic> payload,
+}) => SyncOutboxEntry(
+  id: 'local-op-1',
+  companyId: 'company-1',
+  entityType: entityType,
+  entityId: 'entity-1',
+  operation: 'create',
+  payload: payload,
+  idempotencyKey: 'stable-key-1',
+  attemptCount: 0,
+  state: 'sending',
+  createdAt: DateTime.utc(2026),
+);
+
+void main() {
+  test('cash account sender maps local payload and forwards idempotency key', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/cash/accounts');
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'branch_id': 'branch-1',
+        'name': 'Main till',
+        'account_type': 'cash',
+        'currency_code': 'GBP',
+        'opening_balance_minor': 0,
+      });
+      return http.Response(jsonEncode({'id': 'remote-account-1'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final sender = CashOutboxSender(api);
+    final result = await sender(entry(
+      entityType: 'cash_account',
+      payload: {
+        'branchId': 'branch-1',
+        'name': 'Main till',
+        'accountType': 'cash',
+        'currencyCode': 'GBP',
+        'openingBalanceMinor': 0,
+      },
+    ));
+    expect(result['id'], 'remote-account-1');
+    api.close();
+  });
+
+  test('cash transaction sender maps transaction and forwards stable key', () async {
+    final mock = MockClient((request) async {
+      expect(request.url.path, '/api/v1/companies/company-1/cash/transactions');
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'account_id': 'account-1',
+        'direction': 'in',
+        'category': 'Sale',
+        'amount_minor': 1250,
+        'currency_code': 'GBP',
+        'reference': 'INV-1',
+        'notes': null,
+      });
+      return http.Response(jsonEncode({'id': 'remote-tx-1'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final sender = CashOutboxSender(api);
+    final result = await sender(entry(
+      entityType: 'cash_transaction',
+      payload: {
+        'accountId': 'account-1',
+        'direction': 'in',
+        'category': 'Sale',
+        'amountMinor': 1250,
+        'currencyCode': 'GBP',
+        'reference': 'INV-1',
+        'notes': null,
+      },
+    ));
+    expect(result['id'], 'remote-tx-1');
+    api.close();
+  });
+
+  test('unsupported local entities fail explicitly instead of false sync', () async {
+    final api = ApiClient(baseUrl: 'https://api.example.test');
+    final sender = CashOutboxSender(api);
+    await expectLater(
+      sender(entry(entityType: 'stock_transfer', payload: {'transferId': 't1'})),
+      throwsUnsupportedError,
+    );
+    api.close();
+  });
+}
