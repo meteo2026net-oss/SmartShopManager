@@ -111,8 +111,10 @@ class RemoteOperationsRepository {
     required int amountMinor,
     required String method,
     String? reference,
+    String? idempotencyKey,
   }) => _api.post(
         '/api/v1/companies/$companyId/sales/$invoiceId/payments',
+        idempotencyKey: idempotencyKey,
         body: {
           'amount_minor': amountMinor,
           'method': method,
