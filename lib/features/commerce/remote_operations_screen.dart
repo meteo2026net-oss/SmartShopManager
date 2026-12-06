@@ -476,6 +476,78 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         ],
       );
 
+  Future<void> _addWarehouse(_OperationsData data) async {
+    if (data.branches.isEmpty) return;
+    final name = TextEditingController();
+    final code = TextEditingController();
+    var branchId = data.branches.first['id'].toString();
+    final values = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => Directionality(
+          textDirection: widgets.TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('إضافة مستودع'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المستودع')),
+                TextField(controller: code, decoration: const InputDecoration(labelText: 'رمز المستودع')),
+                DropdownButtonFormField<String>(
+                  value: branchId,
+                  decoration: const InputDecoration(labelText: 'الفرع'),
+                  items: data.branches.map((row) => DropdownMenuItem(
+                    value: row['id'].toString(),
+                    child: Text(row['name'].toString()),
+                  )).toList(),
+                  onChanged: (value) => setDialogState(() => branchId = value ?? branchId),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+              FilledButton(
+                onPressed: () {
+                  if (name.text.trim().length >= 2 && code.text.trim().length >= 2) {
+                    Navigator.pop(dialogContext, {
+                      'name': name.text.trim(),
+                      'code': code.text.trim(),
+                      'branch': branchId,
+                    });
+                  }
+                },
+                child: const Text('حفظ المستودع'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    name.dispose();
+    code.dispose();
+    if (values == null || !mounted) return;
+    try {
+      await widget.repository.createWarehouse(
+        widget.companyId,
+        branchId: values['branch']!,
+        name: values['name']!,
+        code: values['code']!,
+      );
+      if (mounted) {
+        _refresh();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم إنشاء المستودع')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر إنشاء المستودع: ' + error.toString())),
+        );
+      }
+    }
+  }
+
   Widget _inventoryList(_OperationsData data) {
     final productNames = {
       for (final product in data.products) product['id'].toString(): product['name'].toString(),
@@ -486,7 +558,16 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        Text('أرصدة المخزون حسب المستودع', style: Theme.of(context).textTheme.titleLarge),
+        Row(
+          children: [
+            Expanded(child: Text('أرصدة المخزون حسب المستودع', style: Theme.of(context).textTheme.titleLarge)),
+            OutlinedButton.icon(
+              onPressed: () => _addWarehouse(data),
+              icon: const Icon(Icons.add_business),
+              label: const Text('مستودع جديد'),
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
         if (data.stock.isEmpty) const ListTile(title: Text('لا توجد حركات مخزون مسجلة')),
         for (final row in data.stock)
