@@ -377,6 +377,33 @@ def test_purchase_partial_receiving_is_atomic_and_idempotent(client):
     assert balances.json()[0]["quantity_milli"] == 3000
     movements = client.get("/api/v1/inventory/movements", headers=scoped)
     assert len(movements.json()) == 2
+    account = client.post("/api/v1/cash-accounts", headers=scoped, json={
+        "code": "SUPPLIER-TILL", "name": "Supplier payment account", "currency_code": "GBP"
+    })
+    assert account.status_code == 201
+    funded = client.post("/api/v1/cash-transactions", headers=scoped, json={
+        "cash_account_id": account.json()["id"],
+        "direction": "in",
+        "amount_minor": 20000,
+        "payment_method": "bank",
+        "idempotency_key": "supplier-funding-01",
+    })
+    assert funded.status_code == 201
+    supplier_payment = client.post("/api/v1/cash-transactions", headers=scoped, json={
+        "cash_account_id": account.json()["id"],
+        "direction": "out",
+        "amount_minor": 6000,
+        "payment_method": "bank",
+        "contact_id": supplier.json()["id"],
+        "reference": "PO-0001",
+        "idempotency_key": "supplier-payment-01",
+    })
+    assert supplier_payment.status_code == 201
+    supplier_balances = client.get("/api/v1/supplier-balances", headers=scoped)
+    assert supplier_balances.status_code == 200
+    assert supplier_balances.json()[0]["received_cost_minor"] == 18000
+    assert supplier_balances.json()[0]["paid_minor"] == 6000
+    assert supplier_balances.json()[0]["balance_minor"] == 12000
     over_receive = client.post(f"/api/v1/purchases/{order.json()['id']}/receive", headers=scoped, json={
         "idempotency_key": "po-0001-receipt-3",
         "lines": [{"purchase_line_id": line_id, "quantity_milli": 1000}],
