@@ -164,4 +164,4 @@ def test_remote_catalog_and_purchase_detail_endpoints():
         f"/api/v1/companies/{uuid4()}/purchases/{order.json()['id']}",
         headers=headers,
     )
-    assert missing.status_code == 403
+    assert missing.status_code == 404
