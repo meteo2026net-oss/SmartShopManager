@@ -51,7 +51,7 @@ class _AccountingScreenState extends State<AccountingScreen> {
 
   @override
   Widget build(BuildContext context) => Directionality(
-        textDirection: ui.widgets.TextDirection.rtl,
+        textDirection: widgets.TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('المحاسبة'),
