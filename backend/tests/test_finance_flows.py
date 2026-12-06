@@ -146,3 +146,36 @@ def test_cash_account_creation_idempotency_prevents_duplicate_opening_journal():
     assert len(entries) == 1
     assert entries[0]["total_debit_minor"] == 2500
     assert entries[0]["total_credit_minor"] == 2500
+
+
+def test_cash_account_sync_preserves_client_generated_identifier():
+    headers, company_id, branch_id = workspace()
+    local_account_id = str(uuid4())
+    created = client.post(
+        f"/api/v1/companies/{company_id}/cash/accounts",
+        headers={**headers, "Idempotency-Key": "offline-cash-account-id-001"},
+        json={
+            "id": local_account_id,
+            "branch_id": branch_id,
+            "name": "Offline-created till",
+            "account_type": "cash",
+            "currency_code": "GBP",
+            "opening_balance_minor": 0,
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["id"] == local_account_id
+
+    movement = client.post(
+        f"/api/v1/companies/{company_id}/cash/transactions",
+        headers={**headers, "Idempotency-Key": "offline-cash-transaction-id-001"},
+        json={
+            "account_id": local_account_id,
+            "direction": "in",
+            "category": "offline sale",
+            "amount_minor": 1250,
+            "currency_code": "GBP",
+        },
+    )
+    assert movement.status_code == 201, movement.text
+    assert movement.json()["account_id"] == local_account_id
