@@ -19,6 +19,9 @@ class CashSyncService {
           repository: repository ?? SyncOutboxRepository(),
           sender: CashOutboxSender(api).call,
           supportedEntityTypes: const {'cash_account', 'cash_transaction'},
+          isPermanentFailure: (error) =>
+              error is ApiException &&
+              const {400, 403, 409, 422}.contains(error.statusCode),
         );
 
   final Connectivity _connectivity;
