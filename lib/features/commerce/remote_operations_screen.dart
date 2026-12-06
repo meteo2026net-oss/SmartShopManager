@@ -235,7 +235,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
           paymentMethod: 'cash',
         );
       } else {
-        await widget.repository.createPurchase(
+        await widget.repository.queuePurchaseOrder(
           widget.companyId,
           branchId: draft.branchId,
           warehouseId: draft.warehouseId,
@@ -249,7 +249,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       if (!mounted) return;
       _refresh();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(sale ? 'تم حفظ فاتورة البيع' : 'تم إنشاء أمر الشراء')),
+        SnackBar(content: Text(sale ? 'تم حفظ فاتورة البيع' : 'تم حفظ أمر الشراء محلياً وسيُزامن عند توفر الاتصال')),
       );
     } catch (error) {
       if (mounted) {
