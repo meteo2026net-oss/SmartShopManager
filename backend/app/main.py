@@ -615,6 +615,12 @@ def list_customer_balances(scope: tuple[User, str, str] = Depends(require_compan
         .filter(Sale.company_id == company_id, Sale.status == "posted", Sale.customer_id.is_not(None))
         .group_by(Sale.customer_id).all()
     )
+    returned = dict(
+        db.query(Sale.customer_id, func.coalesce(func.sum(SalesReturn.total_credit_minor), 0))
+        .join(SalesReturn, (SalesReturn.company_id == Sale.company_id) & (SalesReturn.sale_id == Sale.id))
+        .filter(Sale.company_id == company_id, Sale.customer_id.is_not(None))
+        .group_by(Sale.customer_id).all()
+    )
     received = dict(
         db.query(CashTransaction.contact_id, func.coalesce(func.sum(CashTransaction.amount_minor), 0))
         .filter(
@@ -623,13 +629,25 @@ def list_customer_balances(scope: tuple[User, str, str] = Depends(require_compan
             CashTransaction.contact_id.is_not(None),
         ).group_by(CashTransaction.contact_id).all()
     )
+    refunded = dict(
+        db.query(CashTransaction.contact_id, func.coalesce(func.sum(CashTransaction.amount_minor), 0))
+        .filter(
+            CashTransaction.company_id == company_id,
+            CashTransaction.direction == "out",
+            CashTransaction.sales_return_id.is_not(None),
+            CashTransaction.contact_id.is_not(None),
+        ).group_by(CashTransaction.contact_id).all()
+    )
     return [
         CustomerBalanceResponse(
             contact_id=customer.id,
             customer_name=customer.name,
-            invoiced_minor=int(invoiced.get(customer.id, 0)),
-            received_minor=int(received.get(customer.id, 0)),
-            balance_minor=int(invoiced.get(customer.id, 0)) - int(received.get(customer.id, 0)),
+            invoiced_minor=int(invoiced.get(customer.id, 0)) - int(returned.get(customer.id, 0)),
+            received_minor=int(received.get(customer.id, 0)) - int(refunded.get(customer.id, 0)),
+            balance_minor=(
+                int(invoiced.get(customer.id, 0)) - int(returned.get(customer.id, 0))
+                - int(received.get(customer.id, 0)) + int(refunded.get(customer.id, 0))
+            ),
         )
         for customer in customers
     ]
