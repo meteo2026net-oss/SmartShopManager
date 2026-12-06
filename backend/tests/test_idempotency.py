@@ -134,3 +134,34 @@ def test_stock_adjustment_key_rejects_changed_payload():
     replay = client.post(url, headers=adjustment_headers, json=changed)
     assert first.status_code == 201, first.text
     assert replay.status_code == 409
+
+
+def test_replayed_stock_transfer_moves_inventory_only_once():
+    headers, company_id, branch, source_warehouse_id, product_id = _workspace()
+    destination = client.post(
+        f"/api/v1/companies/{company_id}/warehouses",
+        headers=headers,
+        json={"branch_id": branch["id"], "name": "Secondary", "code": f"SEC-{uuid4().hex[:5]}"},
+    )
+    assert destination.status_code == 201, destination.text
+    destination_id = destination.json()["id"]
+    transfer_headers = {**headers, "Idempotency-Key": "stock-transfer-retry-001"}
+    url = f"/api/v1/companies/{company_id}/stock/transfers"
+    payload = {
+        "branch_id": branch["id"],
+        "source_warehouse_id": source_warehouse_id,
+        "destination_warehouse_id": destination_id,
+        "product_id": product_id,
+        "quantity": 3,
+        "reference": "move-to-secondary",
+    }
+    first = client.post(url, headers=transfer_headers, json=payload)
+    replay = client.post(url, headers=transfer_headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+    balances = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers)
+    assert balances.status_code == 200
+    quantities = {row["warehouse_id"]: row["quantity"] for row in balances.json()}
+    assert quantities[source_warehouse_id] == 5
+    assert quantities[destination_id] == 3
