@@ -116,4 +116,25 @@ void main() {
     expect(result['id'], 'account-1');
     api.close();
   });
+  test('FinanceRepository returns live accounts when cache storage fails', () async {
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => http.Response(
+        jsonEncode({'items': [{'id': 'account-live', 'name': 'Live till'}]}),
+        200,
+      )),
+    );
+    final repository = FinanceRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        throw StateError('local database unavailable');
+      },
+    );
+
+    final accounts = await repository.accounts('company-1');
+
+    expect(accounts.single['id'], 'account-live');
+    api.close();
+  });
+
 }
