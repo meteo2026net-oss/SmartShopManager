@@ -237,4 +237,5 @@ class PurchaseReceipt(Base):
     company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
