@@ -85,7 +85,11 @@ class _ApiSalesScreenState extends State<ApiSalesScreen> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-            FilledButton(onPressed: () { if (form.currentState!.validate() && productId != null) Navigator.pop(context, true); }, child: const Text('حفظ المسودة')),
+            FilledButton(onPressed: () {
+              if (form.currentState!.validate() && productId != null) {
+                Navigator.pop(context, true);
+              }
+            }, child: const Text('حفظ المسودة')),
           ],
         ),
       )),
