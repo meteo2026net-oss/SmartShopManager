@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // ignore_for_file: deprecated_member_use, prefer_interpolation_to_compose_strings
 
 import 'package:flutter/material.dart';
@@ -105,12 +107,12 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen> {
     super.initState();
     _companies = WorkspaceRepository(widget.api).companies();
     _cashSync = CashSyncService(api: widget.api);
-    _cashSync.start();
+    unawaited(_cashSync.start());
   }
 
   @override
   void dispose() {
-    _cashSync.dispose();
+    unawaited(_cashSync.dispose());
     super.dispose();
   }
 
