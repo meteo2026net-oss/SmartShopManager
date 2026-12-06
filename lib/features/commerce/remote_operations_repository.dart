@@ -153,6 +153,9 @@ class RemoteOperationsRepository {
     return operationId;
   }
 
+  Future<Map<String, int>> pendingPaymentTotals(String companyId) =>
+      _outbox.pendingPaymentTotals(companyId);
+
   Future<Map<String, dynamic>> addPayment(
     String companyId,
     String invoiceId, {
