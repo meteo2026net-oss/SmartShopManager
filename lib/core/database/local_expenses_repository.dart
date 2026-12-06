@@ -65,12 +65,16 @@ class LocalExpensesRepository implements ExpensesLocalStore {
     await db.transaction((txn) async {
       final prior = await txn.query(
         'sync_outbox',
-        columns: ['entity_id'],
+        columns: ['entity_id', 'entity_type', 'company_id'],
         where: 'idempotency_key = ?',
         whereArgs: [operationId],
         limit: 1,
       );
       if (prior.isNotEmpty) {
+        if (prior.first['entity_type'] != 'expense' ||
+            prior.first['company_id'] != companyId) {
+          throw StateError('Expense idempotency key is already assigned to another operation.');
+        }
         final existing = await txn.query(
           'operating_expenses_local',
           where: 'id = ? AND company_id = ?',
