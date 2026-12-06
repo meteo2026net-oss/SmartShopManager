@@ -126,3 +126,38 @@ test('revokeAllSessions preserves local session when server rejects request', ()
   expect(await session.readAccessToken(), 'current-token');
   api.close();
 });
+
+
+test('changePassword sends current credentials and replaces the stored token', () async {
+  final session = MemorySessionStore()..token = 'old-token';
+  final mock = MockClient((request) async {
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/v1/auth/password/change');
+    expect(request.headers['Authorization'], 'Bearer old-token');
+    expect(
+      jsonDecode(request.body),
+      {
+        'current_password': 'old-password',
+        'new_password': 'new-password-2026',
+      },
+    );
+    return http.Response(
+      jsonEncode({'access_token': 'rotated-token', 'expires_in': 1800}),
+      200,
+    );
+  });
+  final api = ApiClient(
+    baseUrl: 'https://api.example.test',
+    client: mock,
+    tokenProvider: session.readAccessToken,
+  );
+  final auth = AuthRepository(api: api, sessionStore: session);
+
+  await auth.changePassword(
+    currentPassword: 'old-password',
+    newPassword: 'new-password-2026',
+  );
+
+  expect(await session.readAccessToken(), 'rotated-token');
+  api.close();
+});
