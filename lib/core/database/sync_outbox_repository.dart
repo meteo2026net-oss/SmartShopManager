@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import 'app_database.dart';
+import 'outbox_payload.dart';
 
 /// Durable local write queue. A claimed operation must be sent with its
 /// idempotency key; the server must persist that key before retries are safe.
@@ -40,7 +41,7 @@ class SyncOutboxRepository {
         'entity_type': entityType,
         'entity_id': entityId,
         'operation': operation,
-        'payload_json': _canonicalJson(payload),
+        'payload_json': canonicalOutboxPayloadJson(payload),
         'created_at': now,
         'updated_at': now,
         'attempt_count': 0,
@@ -331,17 +332,3 @@ class SyncOutboxWorker {
   }
 }
 
-String _canonicalJson(Object? value) {
-  Object? normalize(Object? item) {
-    if (item is Map) {
-      final keys = item.keys.map((key) => key.toString()).toList()..sort();
-      return <String, Object?>{
-        for (final key in keys) key: normalize(item[key]),
-      };
-    }
-    if (item is List) return item.map(normalize).toList(growable: false);
-    return item;
-  }
-
-  return jsonEncode(normalize(value));
-}
