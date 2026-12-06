@@ -329,6 +329,31 @@ void main() {
   });
 
 
+  test('RemoteOperationsRepository falls back to the company cache when offline', () async {
+    final mock = MockClient((request) async {
+      throw Exception('network unavailable');
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final cachedRows = [
+      {'id': 'movement-cached', 'movement_type': 'sale', 'quantity_delta': -2},
+    ];
+    final repository = RemoteOperationsRepository(
+      api,
+      cacheReader: (key) async {
+        expect(key, contains('company-1|/api/v1/companies/company-1/stock/movements'));
+        return cachedRows;
+      },
+    );
+
+    final rows = await repository.stockMovements('company-1');
+
+    expect(rows, hasLength(1));
+    expect(rows.single['id'], 'movement-cached');
+    expect(rows.single['quantity_delta'], -2);
+    api.close();
+  });
+
+
   test('RemoteOperationsRepository sends idempotent purchase receipt requests', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
