@@ -15,6 +15,7 @@ DEFAULT_CHART = {
     "SYS-CASH-CLEARING": ("Unclassified cash movements — reconciliation required", "liability"),
     "SYS-EQUITY": ("Opening equity", "equity"),
     "SYS-SALES": ("Sales revenue", "revenue"),
+    "SYS-SALES-RETURNS": ("Sales returns and allowances", "revenue"),
     "SYS-COGS": ("Cost of goods sold", "expense"),
     "SYS-EXPENSES": ("Operating expenses", "expense"),
 }
