@@ -264,6 +264,7 @@ void main() {
       'reference': 'REF-22',
     });
     expect(syncCalls, 1);
+    expect(await repository.pendingPaymentTotals('company-1'), {'invoice-1': 2750});
     api.close();
   });
 
@@ -315,6 +316,14 @@ class _RecordingOutbox implements SyncOutboxRepository {
     this.idempotencyKey = idempotencyKey;
     this.payload = payload;
     return 'outbox-row-1';
+  }
+
+  @override
+  Future<Map<String, int>> pendingPaymentTotals(String companyId) async {
+    if (companyId != this.companyId || payload == null) return {};
+    return {
+      payload!['invoiceId'] as String: payload!['amountMinor'] as int,
+    };
   }
 
   @override
