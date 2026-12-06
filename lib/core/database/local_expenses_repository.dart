@@ -78,9 +78,18 @@ class LocalExpensesRepository implements ExpensesLocalStore {
           limit: 1,
         );
         if (existing.isNotEmpty) {
+          final priorExpense = existing.first;
+          final samePayload = priorExpense['category'] == category.trim() &&
+              priorExpense['description'] == description.trim() &&
+              priorExpense['amount_minor'] == amountMinor &&
+              priorExpense['payment_method'] == paymentMethod &&
+              priorExpense['branch_id'] == branchId;
+          if (!samePayload) {
+            throw StateError('Expense idempotency key was reused with different data.');
+          }
           row
             ..clear()
-            ..addAll(existing.first);
+            ..addAll(priorExpense);
           return;
         }
         throw StateError('Expense idempotency key is already assigned to another operation.');
