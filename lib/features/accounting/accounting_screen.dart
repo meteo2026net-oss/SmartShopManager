@@ -1,8 +1,7 @@
 // ignore_for_file: deprecated_member_use, require_trailing_commas, prefer_interpolation_to_compose_strings
 
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart' as widgets;
 import 'package:intl/intl.dart';
 
 import 'accounting_repository.dart';
@@ -52,7 +51,7 @@ class _AccountingScreenState extends State<AccountingScreen> {
 
   @override
   Widget build(BuildContext context) => Directionality(
-        textDirection: ui.ui.TextDirection.rtl,
+        textDirection: ui.widgets.TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('المحاسبة'),
@@ -170,7 +169,7 @@ class _AccountingScreenState extends State<AccountingScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => Directionality(
-          textDirection: ui.TextDirection.rtl,
+          textDirection: widgets.TextDirection.rtl,
           child: AlertDialog(
             title: const Text('ترحيل قيد يومية'),
             content: SingleChildScrollView(
