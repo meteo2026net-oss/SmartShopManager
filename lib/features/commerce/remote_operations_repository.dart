@@ -23,6 +23,18 @@ class RemoteOperationsRepository {
       _list(await _api.get('/api/v1/companies/$companyId/warehouses'));
 
 
+
+  Future<Map<String, dynamic>> createBranch(
+    String companyId, {
+    required String name,
+    required String code,
+    String? address,
+  }) => _api.post('/api/v1/companies/$companyId/branches', body: {
+        'name': name,
+        'code': code,
+        if (address != null) 'address': address,
+      });
+
   Future<Map<String, dynamic>> createWarehouse(
     String companyId, {
     required String branchId,
