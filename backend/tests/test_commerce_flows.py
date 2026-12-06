@@ -94,3 +94,30 @@ def test_operating_expense_is_company_scoped_and_listed():
     listed = client.get(f"/api/v1/companies/{company_id}/expenses", headers=headers)
     assert listed.status_code == 200
     assert listed.json()[0]["amount_minor"] == 85000
+
+def test_invoice_payment_closes_balance_and_rejects_overpayment():
+    headers, company_id, branch, warehouse_id, product_id = workspace()
+    client.post(f"/api/v1/companies/{company_id}/stock/receipts", headers=headers, json={
+        "branch_id": branch["id"], "warehouse_id": warehouse_id,
+        "product_id": product_id, "quantity": 2,
+    })
+    sale = client.post(f"/api/v1/companies/{company_id}/sales", headers=headers, json={
+        "branch_id": branch["id"], "warehouse_id": warehouse_id,
+        "invoice_number": f"PAY-{uuid4().hex[:8]}",
+        "lines": [{"product_id": product_id, "quantity": 2, "unit_price_minor": 1000}],
+        "initial_payment_minor": 500, "payment_method": "cash",
+    })
+    assert sale.status_code == 201, sale.text
+    invoice_id = sale.json()["id"]
+    excess = client.post(
+        f"/api/v1/companies/{company_id}/sales/{invoice_id}/payments",
+        headers=headers, json={"amount_minor": 1600, "method": "card"},
+    )
+    assert excess.status_code == 409
+    payment = client.post(
+        f"/api/v1/companies/{company_id}/sales/{invoice_id}/payments",
+        headers=headers, json={"amount_minor": 1500, "method": "card"},
+    )
+    assert payment.status_code == 201, payment.text
+    assert payment.json()["status"] == "paid"
+    assert payment.json()["outstanding_minor"] == 0
