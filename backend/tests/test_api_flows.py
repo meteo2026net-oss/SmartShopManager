@@ -310,3 +310,65 @@ def test_company_report_summary_is_scoped_and_handles_empty_company():
         headers=headers,
     )
     assert invalid_branch.status_code == 404
+
+
+def test_company_report_summary_aggregates_sales_expenses_and_stock():
+    token, company_id = register(f"{uuid4()}@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    branch = client.get(
+        f"/api/v1/companies/{company_id}/branches", headers=headers
+    ).json()[0]
+    from app.database import SessionLocal
+    from app.models import Warehouse
+    with SessionLocal() as db:
+        warehouse = db.query(Warehouse).filter_by(
+            company_id=UUID(company_id), branch_id=UUID(branch["id"])
+        ).one()
+        warehouse_id = str(warehouse.id)
+
+    product = client.post(
+        f"/api/v1/companies/{company_id}/products",
+        headers=headers,
+        json={"sku": "REPORT-001", "name": "Report item",
+              "unit_price_minor": 1000, "cost_price_minor": 400},
+    )
+    assert product.status_code == 201, product.text
+    product_id = product.json()["id"]
+    receipt = client.post(
+        f"/api/v1/companies/{company_id}/stock/receipts",
+        headers=headers,
+        json={"branch_id": branch["id"], "warehouse_id": warehouse_id,
+              "product_id": product_id, "quantity": 5},
+    )
+    assert receipt.status_code == 201, receipt.text
+
+    sale = client.post(
+        f"/api/v1/companies/{company_id}/sales",
+        headers=headers,
+        json={"branch_id": branch["id"], "warehouse_id": warehouse_id,
+              "invoice_number": "REPORT-SALE-001", "initial_payment_minor": 400,
+              "payment_method": "cash",
+              "lines": [{"product_id": product_id, "quantity": 2, "unit_price_minor": 1000}]},
+    )
+    assert sale.status_code == 201, sale.text
+    expense = client.post(
+        f"/api/v1/companies/{company_id}/expenses",
+        headers=headers,
+        json={"category": "Utilities", "description": "Test electricity",
+              "amount_minor": 250, "payment_method": "cash", "branch_id": branch["id"]},
+    )
+    assert expense.status_code == 201, expense.text
+
+    summary = client.get(
+        f"/api/v1/companies/{company_id}/reports/summary",
+        headers=headers,
+    )
+    assert summary.status_code == 200, summary.text
+    data = summary.json()
+    assert data["sales_count"] == 1
+    assert data["sales_total_minor"] == 2000
+    assert data["sales_paid_minor"] == 400
+    assert data["sales_due_minor"] == 1600
+    assert data["expenses_count"] == 1
+    assert data["expenses_total_minor"] == 250
+    assert data["stock_units_net"] == 3
