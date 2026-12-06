@@ -54,8 +54,11 @@ class CashSyncService {
   }
 
   Future<void> _drainDueCashOperations() async {
+    // Send one operation at a time in creation order. This preserves local
+    // dependency ordering (for example, a newly-created product before a sale
+    // that references it) and stops the drain when an earlier item must retry.
     while (true) {
-      final results = await _worker.runBatch(limit: 25);
+      final results = await _worker.runBatch(limit: 1);
       onBatch?.call(results);
       if (results.claimed == 0) return;
       // A failed batch is rescheduled with backoff. The next pass will stop
