@@ -159,6 +159,30 @@ class CashOutboxSender {
             }).toList(growable: false),
           },
         );
+      case 'sale_return':
+        final invoiceId = _requiredString(payload, 'invoiceId');
+        final lines = payload['lines'];
+        if (lines is! List || lines.isEmpty) {
+          throw const FormatException('Sales return requires at least one invoice line');
+        }
+        return _api.post(
+          '/api/v1/companies/${entry.companyId}/sales/$invoiceId/returns',
+          idempotencyKey: entry.idempotencyKey,
+          body: {
+            'return_number': _requiredString(payload, 'returnNumber'),
+            'reason': _requiredString(payload, 'reason'),
+            'refund_method': _requiredString(payload, 'refundMethod'),
+            'lines': lines.map((value) {
+              if (value is! Map<String, dynamic>) {
+                throw const FormatException('Sales return line must be an object');
+              }
+              return {
+                'invoice_line_id': _requiredString(value, 'invoiceLineId'),
+                'quantity': _requiredInt(value, 'quantity'),
+              };
+            }).toList(growable: false),
+          },
+        );
       case 'sale_payment':
         final invoiceId = _requiredString(payload, 'invoiceId');
         return _api.post(
