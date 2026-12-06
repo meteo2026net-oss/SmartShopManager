@@ -215,7 +215,6 @@ void main() {
     offlineApi.close();
   });
 
-}
 
 
 
@@ -256,3 +255,4 @@ void main() {
     expect(storedKey, isNotNull);
     api.close();
   });
+}
