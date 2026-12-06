@@ -25,7 +25,7 @@ class FinanceRepository {
       'account_type': accountType,
       'currency_code': currencyCode,
       'opening_balance_minor': openingBalanceMinor,
-    });
+    },);
   }
 
   Future<List<Map<String, dynamic>>> transactions(String companyId) async {
@@ -51,7 +51,7 @@ class FinanceRepository {
       'currency_code': currencyCode,
       'reference': reference,
       'notes': notes,
-    });
+    },);
   }
 
   List<Map<String, dynamic>> _items(Map<String, dynamic> response) {
