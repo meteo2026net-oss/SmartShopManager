@@ -110,6 +110,58 @@ class _AccountingScreenState extends State<AccountingScreen> {
     }
   }
 
+  Future<void> _showAccountingPeriods() async {
+    try {
+      final periods = await widget.repository.accountingPeriods(widget.companyId);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Directionality(
+          textDirection: widgets.TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('سجل الفترات المحاسبية'),
+            content: SizedBox(
+              width: 420,
+              child: periods.isEmpty
+                  ? const Text('لا توجد فترات مغلقة حتى الآن')
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: periods.length,
+                      separatorBuilder: (_, __) => const Divider(),
+                      itemBuilder: (context, index) {
+                        final period = periods[index];
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.lock_outline),
+                          title: Text(
+                            '${period['starts_on']} — ${period['ends_on']}',
+                          ),
+                          subtitle: Text(
+                            'السبب: ${period['reason'] ?? 'غير محدد'}',
+                          ),
+                          trailing: const Chip(label: Text('مغلقة')),
+                        );
+                      },
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إغلاق'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحميل سجل الفترات: ' + error.toString())),
+        );
+      }
+    }
+  }
+
   String _money(dynamic minor) => NumberFormat.currency(name: widget.currencyCode)
       .format((minor as num? ?? 0).toDouble() / 100);
 
@@ -120,6 +172,11 @@ class _AccountingScreenState extends State<AccountingScreen> {
           appBar: AppBar(
             title: const Text('المحاسبة'),
             actions: [
+              IconButton(
+                tooltip: 'سجل الفترات المحاسبية',
+                onPressed: _showAccountingPeriods,
+                icon: const Icon(Icons.history),
+              ),
               IconButton(
                 tooltip: 'إغلاق الفترة حتى اليوم',
                 onPressed: _closeCurrentPeriod,
