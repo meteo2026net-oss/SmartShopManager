@@ -40,6 +40,7 @@ void main() {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
       expect(request.url.path, '/api/v1/companies/company-1/expenses');
+      expect(request.headers['idempotency-key'], 'expense-create-123');
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       expect(body['category'], 'Utilities');
       expect(body['amount_minor'], 4500);
@@ -57,6 +58,7 @@ void main() {
       amountMinor: 4500,
       paymentMethod: 'cash',
       branchId: 'branch-1',
+      idempotencyKey: 'expense-create-123',
     );
 
     expect(result['id'], 'expense-2');
