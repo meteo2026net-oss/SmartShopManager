@@ -76,7 +76,16 @@ def create_branch(payload: BranchCreate, scope: tuple[User, str, str] = Depends(
     _, company_id, role = scope
     if role not in {"owner", "admin", "manager"}:
         raise HTTPException(status_code=403, detail="Insufficient role")
-    branch = Branch(company_id=company_id, name=payload.name.strip(), code=payload.code.strip().upper())
+    if payload.id:
+        existing = db.query(Branch).filter_by(id=payload.id, company_id=company_id).first()
+        if existing:
+            if existing.name == payload.name.strip() and existing.code == payload.code.strip().upper():
+                return existing
+            raise HTTPException(status_code=409, detail="Client branch ID already exists with different data")
+    branch_values = {"company_id": company_id, "name": payload.name.strip(), "code": payload.code.strip().upper()}
+    if payload.id:
+        branch_values["id"] = payload.id
+    branch = Branch(**branch_values)
     db.add(branch)
     try:
         db.commit()
@@ -98,7 +107,25 @@ def create_product(payload: ProductCreate, scope: tuple[User, str, str] = Depend
     _, company_id, role = scope
     if role not in {"owner", "admin", "manager", "inventory"}:
         raise HTTPException(status_code=403, detail="Insufficient role")
-    product = Product(company_id=company_id, **payload.model_dump())
+    if payload.id:
+        existing = db.query(Product).filter_by(id=payload.id, company_id=company_id).first()
+        if existing:
+            same = (
+                existing.sku == payload.sku.strip()
+                and existing.name == payload.name.strip()
+                and existing.barcode == payload.barcode
+                and existing.unit_price_minor == payload.unit_price_minor
+                and existing.cost_price_minor == payload.cost_price_minor
+            )
+            if same:
+                return existing
+            raise HTTPException(status_code=409, detail="Client product ID already exists with different data")
+    values = payload.model_dump(exclude={"id"})
+    values["sku"] = payload.sku.strip()
+    values["name"] = payload.name.strip()
+    if payload.id:
+        values["id"] = payload.id
+    product = Product(company_id=company_id, **values)
     db.add(product)
     try:
         db.commit()
@@ -191,17 +218,44 @@ def create_sale(payload: SaleCreate, scope: tuple[User, str, str] = Depends(requ
         })
     if payload.discount_minor > subtotal:
         raise HTTPException(status_code=422, detail="Discount cannot exceed invoice subtotal")
+    if payload.id:
+        existing = db.query(Sale).filter_by(id=payload.id, company_id=company_id).first()
+        if existing:
+            existing_lines = db.query(SaleLine).filter_by(company_id=company_id, sale_id=existing.id).all()
+            expected_lines = sorted(
+                [(v["product_id"], v["quantity_milli"], v["unit_price_minor"]) for v in line_values]
+            )
+            actual_lines = sorted(
+                [(v.product_id, v.quantity_milli, v.unit_price_minor) for v in existing_lines]
+            )
+            same = (
+                existing.invoice_number == payload.invoice_number.strip()
+                and existing.customer_id == payload.customer_id
+                and existing.branch_id == payload.branch_id
+                and existing.warehouse_id == payload.warehouse_id
+                and existing.discount_minor == payload.discount_minor
+                and expected_lines == actual_lines
+            )
+            if same:
+                existing.lines = existing_lines
+                return existing
+            raise HTTPException(status_code=409, detail="Client sale ID already exists with different data")
+    sale_values = {
+        "company_id": company_id,
+        "invoice_number": payload.invoice_number.strip(),
+        "customer_id": payload.customer_id,
+        "branch_id": payload.branch_id,
+        "warehouse_id": payload.warehouse_id,
+        "status": "draft",
+        "subtotal_minor": subtotal,
+        "discount_minor": payload.discount_minor,
+        "total_minor": subtotal - payload.discount_minor,
+        "notes": payload.notes,
+    }
+    if payload.id:
+        sale_values["id"] = payload.id
     sale = Sale(
-        company_id=company_id,
-        invoice_number=payload.invoice_number.strip(),
-        customer_id=payload.customer_id,
-        branch_id=payload.branch_id,
-        warehouse_id=payload.warehouse_id,
-        status="draft",
-        subtotal_minor=subtotal,
-        discount_minor=payload.discount_minor,
-        total_minor=subtotal - payload.discount_minor,
-        notes=payload.notes,
+        **sale_values
     )
     db.add(sale)
     db.flush()
@@ -211,10 +265,11 @@ def create_sale(payload: SaleCreate, scope: tuple[User, str, str] = Depends(requ
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Invoice number already exists in this company") from None
+        raise HTTPException(status_code=409, detail="Invoice number or client ID already exists in this company") from None
     db.refresh(sale)
     sale.lines = db.query(SaleLine).filter_by(company_id=company_id, sale_id=sale.id).all()
     return sale
+
 
 
 @app.get(settings.api_v1_prefix + "/sales", response_model=list[SaleResponse])
@@ -234,6 +289,9 @@ def post_sale(sale_id: str, scope: tuple[User, str, str] = Depends(require_compa
     sale = db.query(Sale).filter_by(id=sale_id, company_id=company_id).with_for_update().first()
     if sale is None:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    if sale.status == "posted":
+        sale.lines = db.query(SaleLine).filter_by(company_id=company_id, sale_id=sale.id).all()
+        return sale
     if sale.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft invoices can be posted")
     if not sale.warehouse_id:
@@ -307,7 +365,22 @@ def create_warehouse(payload: WarehouseCreate, scope: tuple[User, str, str] = De
         raise HTTPException(status_code=403, detail="Insufficient role")
     if payload.branch_id and db.query(Branch).filter_by(id=payload.branch_id, company_id=company_id).first() is None:
         raise HTTPException(status_code=422, detail="Branch does not belong to this company")
-    warehouse = Warehouse(company_id=company_id, name=payload.name.strip(), code=payload.code.strip().upper(), branch_id=payload.branch_id)
+    if payload.id:
+        existing = db.query(Warehouse).filter_by(id=payload.id, company_id=company_id).first()
+        if existing:
+            same = existing.name == payload.name.strip() and existing.code == payload.code.strip().upper() and existing.branch_id == payload.branch_id
+            if same:
+                return existing
+            raise HTTPException(status_code=409, detail="Client warehouse ID already exists with different data")
+    warehouse_values = {
+        "company_id": company_id,
+        "name": payload.name.strip(),
+        "code": payload.code.strip().upper(),
+        "branch_id": payload.branch_id,
+    }
+    if payload.id:
+        warehouse_values["id"] = payload.id
+    warehouse = Warehouse(**warehouse_values)
     db.add(warehouse)
     try:
         db.commit()
@@ -537,10 +610,10 @@ def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, s
         ).with_for_update().first()
         if sale is None or sale.status != "posted":
             raise HTTPException(status_code=422, detail="Only posted invoices can receive payments")
-        if sale.customer_id is None:
-            raise HTTPException(status_code=422, detail="Assign a customer to the invoice before recording a receipt")
-        if contact_id and contact_id != sale.customer_id:
+        if sale.customer_id and contact_id and contact_id != sale.customer_id:
             raise HTTPException(status_code=422, detail="Receipt customer does not match the invoice customer")
+        if sale.customer_id is None and contact_id is not None:
+            raise HTTPException(status_code=422, detail="An anonymous invoice cannot be linked to a customer receipt")
         contact_id = sale.customer_id
         from sqlalchemy import func
         received = db.query(func.coalesce(func.sum(CashTransaction.amount_minor), 0)).filter_by(
@@ -921,21 +994,50 @@ def create_repair(payload: RepairCreate, scope: tuple[User, str, str] = Depends(
             "unit_price_minor": price,
             "line_total_minor": (part.quantity_milli * price + 500) // 1000,
         })
+    if payload.id:
+        existing = db.query(RepairOrder).filter_by(id=payload.id, company_id=company_id).first()
+        if existing:
+            existing_parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=existing.id).all()
+            expected_parts = sorted((v["product_id"], v["quantity_milli"], v["unit_price_minor"]) for v in part_values)
+            actual_parts = sorted((v.product_id, v.quantity_milli, v.unit_price_minor) for v in existing_parts)
+            same = (
+                existing.ticket_number == payload.ticket_number.strip()
+                and existing.customer_id == payload.customer_id
+                and existing.branch_id == payload.branch_id
+                and existing.warehouse_id == payload.warehouse_id
+                and existing.device_type == payload.device_type.strip()
+                and existing.issue_description == payload.issue_description.strip()
+                and existing.brand == payload.brand
+                and existing.model == payload.model
+                and existing.serial_number == payload.serial_number
+                and existing.imei == payload.imei
+                and existing.estimated_cost_minor == payload.estimated_cost_minor
+                and expected_parts == actual_parts
+            )
+            if same:
+                existing.parts = existing_parts
+                return existing
+            raise HTTPException(status_code=409, detail="Client repair ID already exists with different data")
+    repair_values = {
+        "company_id": company_id,
+        "ticket_number": payload.ticket_number.strip(),
+        "customer_id": payload.customer_id,
+        "branch_id": payload.branch_id,
+        "warehouse_id": payload.warehouse_id,
+        "device_type": payload.device_type.strip(),
+        "brand": payload.brand,
+        "model": payload.model,
+        "serial_number": payload.serial_number,
+        "imei": payload.imei,
+        "issue_description": payload.issue_description.strip(),
+        "status": "received",
+        "estimated_cost_minor": payload.estimated_cost_minor,
+        "notes": payload.notes,
+    }
+    if payload.id:
+        repair_values["id"] = payload.id
     repair = RepairOrder(
-        company_id=company_id,
-        ticket_number=payload.ticket_number.strip(),
-        customer_id=payload.customer_id,
-        branch_id=payload.branch_id,
-        warehouse_id=payload.warehouse_id,
-        device_type=payload.device_type.strip(),
-        brand=payload.brand,
-        model=payload.model,
-        serial_number=payload.serial_number,
-        imei=payload.imei,
-        issue_description=payload.issue_description.strip(),
-        status="received",
-        estimated_cost_minor=payload.estimated_cost_minor,
-        notes=payload.notes,
+        **repair_values
     )
     db.add(repair)
     db.flush()
@@ -945,10 +1047,12 @@ def create_repair(payload: RepairCreate, scope: tuple[User, str, str] = Depends(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Ticket number or IMEI already exists in this company") from None
+        raise HTTPException(status_code=409, detail="Ticket number, IMEI, or client ID already exists in this company") from None
     db.refresh(repair)
     repair.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=repair.id).all()
     return repair
+
+
 
 
 @app.get(settings.api_v1_prefix + "/repairs", response_model=list[RepairResponse])
@@ -995,6 +1099,13 @@ def transition_repair(
         "delivered": set(),
         "cancelled": set(),
     }
+    if payload.status == repair.status:
+        if payload.diagnosis is not None:
+            repair.diagnosis = payload.diagnosis
+        if payload.final_cost_minor is not None:
+            repair.final_cost_minor = payload.final_cost_minor
+        repair.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=repair.id).all()
+        return repair
     if payload.status not in transitions[repair.status]:
         raise HTTPException(status_code=409, detail=f"Invalid repair transition: {repair.status} -> {payload.status}")
 

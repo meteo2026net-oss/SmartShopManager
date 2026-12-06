@@ -37,6 +37,7 @@ class CompanyResponse(BaseModel):
 
 
 class BranchCreate(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=36)
     name: str = Field(min_length=2, max_length=160)
     code: str = Field(min_length=2, max_length=32)
 
@@ -50,6 +51,7 @@ class BranchResponse(BaseModel):
 
 
 class ProductCreate(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=36)
     sku: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=180)
     barcode: str | None = Field(default=None, max_length=100)
@@ -103,6 +105,7 @@ class SaleLineCreate(BaseModel):
 
 
 class SaleCreate(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=36)
     invoice_number: str = Field(min_length=1, max_length=64)
     customer_id: str | None = Field(default=None, max_length=36)
     branch_id: str | None = Field(default=None, max_length=36)
@@ -141,6 +144,7 @@ class SaleResponse(BaseModel):
 
 
 class WarehouseCreate(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=36)
     name: str = Field(min_length=2, max_length=160)
     code: str = Field(min_length=2, max_length=32)
     branch_id: str | None = Field(default=None, max_length=36)
@@ -317,6 +321,7 @@ class RepairPartCreate(BaseModel):
 
 
 class RepairCreate(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=36)
     ticket_number: str = Field(min_length=1, max_length=64)
     customer_id: str | None = Field(default=None, max_length=36)
     branch_id: str | None = Field(default=None, max_length=36)

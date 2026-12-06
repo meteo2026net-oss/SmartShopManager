@@ -21,3 +21,12 @@
 
 ## حدود الإصدار الحالي
 تم إعداد مخطط SQLite المحلي فقط. لم تنفذ بعد خدمات CRUD، أو المزامنة، أو الخادم المركزي، أو استعادة النسخ الاحتياطية.
+
+
+## One-way outbox push
+
+The app exposes a manual sync screen from the API dashboard. It asks the user to select the local SQLite company that corresponds to the currently authenticated remote company. It pushes pending branch, warehouse, product, stock receipt, sale, and repair-ticket events in insertion order. Client-generated entity IDs and idempotency keys make retries safe for supported creates and stock/payment events.
+
+For offline sales with a recorded paid amount, choose a remote cash account so the receipt can be posted after the invoice. If that account is not selected, the invoice may sync and post while its payment event remains pending for retry.
+
+Current limitations: no remote-to-local pull, no field-level conflict resolution, no local customer/supplier identity mapping, and no purchase-order outbox support. Treat the feature as one-way synchronization for the listed event types, not full offline-first replication.

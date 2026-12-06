@@ -92,3 +92,6 @@
 - [ ] Repair labor billing, warranty claims, and service history attachments
 
 - [x] Sales returns with stock restoration, return credit, and optional atomic cash refunds
+
+- [x] Manual one-way outbox push for local branches, warehouses, products, stock receipts, sales, and repair tickets with retry-safe client IDs
+- [ ] Bidirectional sync, contact/purchase event coverage, and field-level conflict resolution

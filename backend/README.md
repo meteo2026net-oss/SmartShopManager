@@ -143,3 +143,12 @@ The production Compose file deliberately requires secrets and an explicit CORS o
 - Idempotency keys are bound to a canonical request hash. Reusing a key with different quantities, destination, or refund details is rejected.
 - Customer balances subtract return credits and cash refunds; cash account balances include refund outflows.
 - `GET /api/v1/sales/{sale_id}/returns` lists returns for an invoice. Migration `0009_sales_returns` adds return records and refund linkage with PostgreSQL RLS.
+
+
+## Offline outbox push support
+
+The API accepts client-generated IDs for branches, products, warehouses, sales, and repair tickets. Repeating a create request with the same ID and identical business data returns the existing record; reusing the ID with different data is rejected. Posting an already-posted invoice and repeating the same repair status are idempotent.
+
+The Flutter outbox push worker sends queued local branch, warehouse, product, stock-receipt, sale, and repair-ticket events to the authenticated remote company. Stock movement and cash receipt retries use idempotency keys. For offline sales with a local paid amount, select a remote cash account in the sync screen; otherwise the event remains pending after the invoice is posted until its receipt can be recorded.
+
+This is one-way push for the supported event types, not bidirectional synchronization. Contacts, purchase orders, and remote-to-local change pulls are not yet synchronized. Repair customer names are retained as ticket notes until contact identity mapping is implemented.
