@@ -23,6 +23,24 @@ class FinanceRepository {
   Future<List<Map<String, dynamic>>> accounts(String companyId) =>
       _cachedList(companyId, '/api/v1/companies/$companyId/cash/accounts');
 
+  Future<List<Map<String, dynamic>>> ledgerAccounts(String companyId) =>
+      _cachedList(companyId, '/api/v1/companies/$companyId/accounting/accounts');
+
+  Future<Map<String, dynamic>> reconcileTransaction(
+    String companyId, {
+    required String transactionId,
+    required String targetAccountId,
+    required String reason,
+  }) {
+    return _api.post(
+      '/api/v1/companies/$companyId/cash/transactions/$transactionId/reconcile',
+      body: {
+        'target_account_id': targetAccountId,
+        'reason': reason.trim(),
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> createAccount(
     String companyId, {
     required String branchId,

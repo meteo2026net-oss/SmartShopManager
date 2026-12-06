@@ -256,3 +256,42 @@ void main() {
     api.close();
   });
 }
+
+
+  test('FinanceRepository loads ledger accounts and posts bank reconciliation', () async {
+    var requestCount = 0;
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async {
+        requestCount++;
+        if (request.method == 'GET') {
+          expect(request.url.path, '/api/v1/companies/company-1/accounting/accounts');
+          return http.Response(jsonEncode({'items': [
+            {'id': 'ledger-1', 'code': 'SYS-SALES'},
+          ]}), 200);
+        }
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v1/companies/company-1/cash/transactions/tx-1/reconcile');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['target_account_id'], 'ledger-1');
+        expect(body['reason'], 'Classify receipt');
+        return http.Response(jsonEncode({
+          'transaction_id': 'tx-1',
+          'journal_entry_id': 'journal-1',
+          'amount_minor': 1200,
+        }), 201);
+      }),
+    );
+    final repository = FinanceRepository(api);
+    final accounts = await repository.ledgerAccounts('company-1');
+    expect(accounts.single['code'], 'SYS-SALES');
+    final result = await repository.reconcileTransaction(
+      'company-1',
+      transactionId: 'tx-1',
+      targetAccountId: 'ledger-1',
+      reason: '  Classify receipt  ',
+    );
+    expect(result['journal_entry_id'], 'journal-1');
+    expect(requestCount, 2);
+    api.close();
+  });

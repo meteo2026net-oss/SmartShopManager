@@ -43,11 +43,13 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
         direction: _directionFilter == 'all' ? null : _directionFilter,
       ),
       widget.loadBranches(),
+      widget.repository.ledgerAccounts(widget.companyId),
     ]);
     return _CashData(
       accounts: values[0],
       transactions: values[1],
       branches: values[2],
+      ledgerAccounts: values[3],
     );
   }
 
@@ -245,6 +247,90 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
     }
   }
 
+
+  Future<void> _reconcile(_CashData data, Map<String, dynamic> transaction) async {
+    final targets = data.ledgerAccounts.where((row) =>
+      !{'SYS-CASH', 'SYS-BANK', 'SYS-CASH-CLEARING'}.contains(row['code']),
+    ).toList(growable: false);
+    if (targets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لا توجد حسابات دفتر أستاذ متاحة للتصنيف')),
+      );
+      return;
+    }
+    final reason = TextEditingController();
+    var targetId = targets.first['id'].toString();
+    final values = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => Directionality(
+          textDirection: widgets.TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('تسوية الحركة البنكية'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: targetId,
+                  decoration: const InputDecoration(labelText: 'حساب التصنيف'),
+                  items: targets.map((row) => DropdownMenuItem(
+                    value: row['id'].toString(),
+                    child: Text(row['code'].toString() + ' · ' + row['name'].toString()),
+                  )).toList(),
+                  onChanged: (value) => setDialogState(() => targetId = value ?? targetId),
+                ),
+                TextField(
+                  controller: reason,
+                  maxLength: 500,
+                  decoration: const InputDecoration(labelText: 'سبب التسوية'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (reason.text.trim().length >= 3) {
+                    Navigator.pop(dialogContext, {
+                      'target': targetId,
+                      'reason': reason.text.trim(),
+                    });
+                  }
+                },
+                child: const Text('تأكيد التسوية'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    reason.dispose();
+    if (values == null || !mounted) return;
+    try {
+      await widget.repository.reconcileTransaction(
+        widget.companyId,
+        transactionId: transaction['id'].toString(),
+        targetAccountId: values['target']!,
+        reason: values['reason']!,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تمت تسوية الحركة وإنشاء القيد المحاسبي')),
+        );
+        _refresh();
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذرت تسوية الحركة: ' + error.toString())),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Directionality(
         textDirection: widgets.TextDirection.rtl,
@@ -268,6 +354,10 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
                 return Center(child: Text('تعذر تحميل الحسابات: ' + snapshot.error.toString()));
               }
               final data = snapshot.data!;
+              final bankAccountIds = data.accounts
+                  .where((row) => row['account_type'] == 'bank')
+                  .map((row) => row['id'].toString())
+                  .toSet();
               return ListView(
                 padding: const EdgeInsets.all(12),
                 children: [
@@ -362,9 +452,24 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
                         color: row['direction'] == 'in' ? Colors.green : Colors.orange,
                       ),
                       title: Text(row['category'].toString()),
-                      subtitle: Text((row['reference'] ?? '').toString()),
-                      trailing: Text(
-                        (row['direction'] == 'in' ? '+' : '-') + _money(row['amount_minor']),
+                      subtitle: Text([
+                        if ((row['reference'] ?? '').toString().isNotEmpty) row['reference'].toString(),
+                        if (row['reconciled_at'] != null) 'تمت التسوية',
+                      ].join(' · ')),
+                      trailing: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 2,
+                        children: [
+                          Text((row['direction'] == 'in' ? '+' : '-') + _money(row['amount_minor'])),
+                          if (bankAccountIds.contains(row['account_id']?.toString()) && row['reconciled_at'] == null)
+                            IconButton(
+                              tooltip: 'تسوية الحركة البنكية',
+                              onPressed: () => _reconcile(data, row),
+                              icon: const Icon(Icons.fact_check_outlined),
+                            ),
+                          if (row['reconciled_at'] != null)
+                            const Icon(Icons.verified_outlined, color: Colors.green),
+                        ],
                       ),
                     ),
                 ],
@@ -380,9 +485,11 @@ class _CashData {
     required this.accounts,
     required this.transactions,
     required this.branches,
+    required this.ledgerAccounts,
   });
 
   final List<Map<String, dynamic>> accounts;
   final List<Map<String, dynamic>> transactions;
   final List<Map<String, dynamic>> branches;
+  final List<Map<String, dynamic>> ledgerAccounts;
 }
