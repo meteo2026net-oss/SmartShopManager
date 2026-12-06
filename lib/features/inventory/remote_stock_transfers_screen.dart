@@ -485,6 +485,24 @@ class _RemoteStockTransfersScreenState
                             title: Text('منتج ${raw['product_id']}'),
                             subtitle: Text('المرسل: ${raw['quantity_sent']} — المستلم: ${raw['quantity_received']}'),
                           ),
+                        if ((transfer['events'] as List? ?? const []).isNotEmpty)
+                          const Align(
+                            alignment: Alignment.centerRight,
+                            child: Padding(
+                              padding: EdgeInsets.only(top: 8),
+                              child: Text('سجل الإجراءات', style: TextStyle(fontWeight: FontWeight.bold)),
+                            ),
+                          ),
+                        for (final event in (transfer['events'] as List? ?? const []).whereType<Map<String, dynamic>>())
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.history, size: 18),
+                            title: Text('${_status(event['next_status'].toString())}'),
+                            subtitle: Text([
+                              if (event['note'] != null) event['note'].toString(),
+                              event['created_at']?.toString() ?? '',
+                            ].where((value) => value.isNotEmpty).join(' • ')),
+                          ),
                         Wrap(alignment: WrapAlignment.start, children: _actions(transfer)),
                         if (transfer['notes'] != null)
                           Align(
