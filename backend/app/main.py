@@ -165,6 +165,8 @@ def create_sale(payload: SaleCreate, scope: tuple[User, str, str] = Depends(requ
             raise HTTPException(status_code=422, detail="Customer does not belong to this company or is not active")
     if payload.branch_id and db.query(Branch).filter_by(id=payload.branch_id, company_id=company_id).first() is None:
         raise HTTPException(status_code=422, detail="Branch does not belong to this company")
+    if payload.warehouse_id and db.query(Warehouse).filter_by(id=payload.warehouse_id, company_id=company_id, is_active=True).first() is None:
+        raise HTTPException(status_code=422, detail="Warehouse does not belong to this company or is inactive")
     product_ids = {line.product_id for line in payload.lines}
     products = db.query(Product).filter(Product.company_id == company_id, Product.id.in_(product_ids), Product.is_active.is_(True)).all()
     product_by_id = {product.id: product for product in products}
@@ -191,6 +193,7 @@ def create_sale(payload: SaleCreate, scope: tuple[User, str, str] = Depends(requ
         invoice_number=payload.invoice_number.strip(),
         customer_id=payload.customer_id,
         branch_id=payload.branch_id,
+        warehouse_id=payload.warehouse_id,
         status="draft",
         subtotal_minor=subtotal,
         discount_minor=payload.discount_minor,
@@ -225,19 +228,74 @@ def post_sale(sale_id: str, scope: tuple[User, str, str] = Depends(require_compa
     _, company_id, role = scope
     if role not in {"owner", "admin", "manager", "sales"}:
         raise HTTPException(status_code=403, detail="Insufficient role")
-    sale = db.query(Sale).filter_by(id=sale_id, company_id=company_id).first()
+    sale = db.query(Sale).filter_by(id=sale_id, company_id=company_id).with_for_update().first()
     if sale is None:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if sale.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft invoices can be posted")
+    if not sale.warehouse_id:
+        raise HTTPException(status_code=422, detail="Select a warehouse before posting this invoice")
+    warehouse = db.query(Warehouse).filter_by(
+        id=sale.warehouse_id, company_id=company_id, is_active=True
+    ).first()
+    if warehouse is None:
+        raise HTTPException(status_code=422, detail="Invoice warehouse is unavailable")
+
+    lines = db.query(SaleLine).filter_by(company_id=company_id, sale_id=sale.id).order_by(SaleLine.id).all()
+    requested: dict[str, int] = {}
+    for line in lines:
+        requested[line.product_id] = requested.get(line.product_id, 0) + line.quantity_milli
+
+    # Lock product rows in stable order so concurrent issues for the same SKU serialize.
+    product_ids = sorted(requested)
+    products = db.query(Product).filter(
+        Product.company_id == company_id, Product.id.in_(product_ids), Product.is_active.is_(True)
+    ).order_by(Product.id).with_for_update().all()
+    if len(products) != len(product_ids):
+        raise HTTPException(status_code=409, detail="One or more invoice products are no longer available")
+
+    from sqlalchemy import func
+    balances = dict(
+        db.query(StockMovement.product_id, func.coalesce(func.sum(StockMovement.quantity_delta_milli), 0))
+        .filter(
+            StockMovement.company_id == company_id,
+            StockMovement.warehouse_id == sale.warehouse_id,
+            StockMovement.product_id.in_(product_ids),
+        )
+        .group_by(StockMovement.product_id)
+        .all()
+    )
+    for product_id, required in requested.items():
+        available = int(balances.get(product_id, 0))
+        if available < required:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Insufficient stock for product {product_id}: available {available}, required {required}",
+            )
+
+    # Invoice status and all stock issues are committed together; a retry cannot double-deduct.
     from app.models import utc_now
+    for line in lines:
+        db.add(StockMovement(
+            company_id=company_id,
+            warehouse_id=sale.warehouse_id,
+            product_id=line.product_id,
+            quantity_delta_milli=-line.quantity_milli,
+            movement_type="issue",
+            reference=sale.invoice_number,
+            idempotency_key=f"sale-post:{sale.id}:{line.id}",
+            notes="Automatic stock issue on invoice posting",
+        ))
     sale.status = "posted"
     sale.posted_at = utc_now()
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Invoice posting conflicted with another stock operation") from None
     db.refresh(sale)
     sale.lines = db.query(SaleLine).filter_by(company_id=company_id, sale_id=sale.id).all()
     return sale
-
 
 @app.post(settings.api_v1_prefix + "/warehouses", response_model=WarehouseResponse, status_code=201)
 def create_warehouse(payload: WarehouseCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
