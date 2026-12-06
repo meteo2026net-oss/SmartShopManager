@@ -225,4 +225,97 @@ void main() {
     expect(result['id'], 'order-1');
     api.close();
   });
+
+  test('RemoteOperationsRepository queues invoice payments with a stable key', () async {
+    final outbox = _RecordingOutbox();
+    var syncCalls = 0;
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => http.Response('{}', 200)),
+    );
+    final repository = RemoteOperationsRepository(
+      api,
+      outbox: outbox,
+      syncNow: () async {
+        syncCalls += 1;
+      },
+    );
+
+    final operationId = await repository.queuePayment(
+      'company-1',
+      'invoice-1',
+      amountMinor: 2750,
+      method: 'bank_transfer',
+      reference: 'REF-22',
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(outbox.calls, 1);
+    expect(outbox.companyId, 'company-1');
+    expect(outbox.entityType, 'sale_payment');
+    expect(outbox.entityId, operationId);
+    expect(outbox.operation, 'create');
+    expect(outbox.idempotencyKey, operationId);
+    expect(outbox.payload, {
+      'invoiceId': 'invoice-1',
+      'amountMinor': 2750,
+      'method': 'bank_transfer',
+      'reference': 'REF-22',
+    });
+    expect(syncCalls, 1);
+    api.close();
+  });
+
+  test('RemoteOperationsRepository rejects invalid offline payments', () async {
+    final outbox = _RecordingOutbox();
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => http.Response('{}', 200)),
+    );
+    final repository = RemoteOperationsRepository(api, outbox: outbox);
+
+    expect(
+      () => repository.queuePayment(
+        'company-1',
+        'invoice-1',
+        amountMinor: 0,
+        method: 'cash',
+      ),
+      throwsArgumentError,
+    );
+    expect(outbox.calls, 0);
+    api.close();
+  });
+}
+
+class _RecordingOutbox implements SyncOutboxRepository {
+  int calls = 0;
+  String? companyId;
+  String? entityType;
+  String? entityId;
+  String? operation;
+  String? idempotencyKey;
+  Map<String, dynamic>? payload;
+
+  @override
+  Future<String> enqueue({
+    required String companyId,
+    required String entityType,
+    required String entityId,
+    required String operation,
+    required Map<String, dynamic> payload,
+    String? idempotencyKey,
+  }) async {
+    calls += 1;
+    this.companyId = companyId;
+    this.entityType = entityType;
+    this.entityId = entityId;
+    this.operation = operation;
+    this.idempotencyKey = idempotencyKey;
+    this.payload = payload;
+    return 'outbox-row-1';
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
