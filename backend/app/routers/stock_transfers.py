@@ -93,6 +93,9 @@ def _transfer_payload(db: Session, transfer: StockTransferRecord):
     lines = db.scalars(select(StockTransferLineRecord).where(
         StockTransferLineRecord.transfer_id == transfer.id
     ).order_by(StockTransferLineRecord.product_id)).all()
+    events = db.scalars(select(StockTransferEventRecord).where(
+        StockTransferEventRecord.transfer_id == transfer.id
+    ).order_by(StockTransferEventRecord.created_at, StockTransferEventRecord.id)).all()
     return {
         "id": str(transfer.id),
         "source_branch_id": str(transfer.source_branch_id),
@@ -106,6 +109,11 @@ def _transfer_payload(db: Session, transfer: StockTransferRecord):
             "id": str(line.id), "product_id": str(line.product_id),
             "quantity_sent": line.quantity_sent, "quantity_received": line.quantity_received,
         } for line in lines],
+        "events": [{
+            "id": str(event.id), "previous_status": event.previous_status,
+            "next_status": event.next_status, "note": event.note,
+            "created_by": str(event.created_by), "created_at": event.created_at.isoformat(),
+        } for event in events],
     }
 
 
