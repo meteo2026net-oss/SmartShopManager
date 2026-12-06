@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_company_membership
-from app.models import Branch, Company, Contact, Membership, Product, Sale, SaleLine, User
-from app.schemas import BranchCreate, BranchResponse, CompanyResponse, ContactCreate, ContactResponse, LoginRequest, ProductCreate, ProductResponse, SaleCreate, SaleResponse, TokenResponse, UserResponse, WorkspaceCreate
+from app.models import Branch, Company, Contact, Membership, Product, Sale, SaleLine, StockMovement, User, Warehouse
+from app.schemas import BranchCreate, BranchResponse, CompanyResponse, ContactCreate, ContactResponse, LoginRequest, ProductCreate, ProductResponse, SaleCreate, SaleResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
 from app.security import create_access_token, hash_password, verify_password
 
 app = FastAPI(title="SmartShopManager API", version="0.1.0", docs_url="/docs" if settings.app_env != "production" else None)
@@ -237,3 +237,92 @@ def post_sale(sale_id: str, scope: tuple[User, str, str] = Depends(require_compa
     db.refresh(sale)
     sale.lines = db.query(SaleLine).filter_by(company_id=company_id, sale_id=sale.id).all()
     return sale
+
+
+@app.post(settings.api_v1_prefix + "/warehouses", response_model=WarehouseResponse, status_code=201)
+def create_warehouse(payload: WarehouseCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "inventory"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    if payload.branch_id and db.query(Branch).filter_by(id=payload.branch_id, company_id=company_id).first() is None:
+        raise HTTPException(status_code=422, detail="Branch does not belong to this company")
+    warehouse = Warehouse(company_id=company_id, name=payload.name.strip(), code=payload.code.strip().upper(), branch_id=payload.branch_id)
+    db.add(warehouse)
+    try:
+        db.commit()
+        db.refresh(warehouse)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Warehouse code already exists in this company") from None
+    return warehouse
+
+
+@app.get(settings.api_v1_prefix + "/warehouses", response_model=list[WarehouseResponse])
+def list_warehouses(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, _ = scope
+    return db.query(Warehouse).filter_by(company_id=company_id, is_active=True).order_by(Warehouse.name).all()
+
+
+@app.post(settings.api_v1_prefix + "/inventory/movements", response_model=StockMovementResponse, status_code=201)
+def create_stock_movement(payload: StockMovementCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "inventory"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    if payload.movement_type in {"receipt", "return"} and payload.quantity_delta_milli < 0:
+        raise HTTPException(status_code=422, detail="Receipt and return quantities must be positive")
+    if payload.movement_type == "issue" and payload.quantity_delta_milli > 0:
+        raise HTTPException(status_code=422, detail="Issue quantities must be negative")
+    if payload.idempotency_key:
+        existing = db.query(StockMovement).filter_by(company_id=company_id, idempotency_key=payload.idempotency_key).first()
+        if existing:
+            same = (
+                existing.warehouse_id == payload.warehouse_id
+                and existing.product_id == payload.product_id
+                and existing.quantity_delta_milli == payload.quantity_delta_milli
+                and existing.movement_type == payload.movement_type
+                and existing.reference == payload.reference
+            )
+            if not same:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used for a different movement")
+            return existing
+    warehouse = db.query(Warehouse).filter_by(id=payload.warehouse_id, company_id=company_id, is_active=True).first()
+    if warehouse is None:
+        raise HTTPException(status_code=422, detail="Warehouse is unavailable in this company")
+    product = db.query(Product).filter_by(id=payload.product_id, company_id=company_id, is_active=True).with_for_update().first()
+    if product is None:
+        raise HTTPException(status_code=422, detail="Product is unavailable in this company")
+    from sqlalchemy import func
+    current = db.query(func.coalesce(func.sum(StockMovement.quantity_delta_milli), 0)).filter_by(
+        company_id=company_id, warehouse_id=payload.warehouse_id, product_id=payload.product_id
+    ).scalar() or 0
+    if current + payload.quantity_delta_milli < 0:
+        raise HTTPException(status_code=409, detail="Insufficient stock for this movement")
+    movement = StockMovement(company_id=company_id, **payload.model_dump())
+    db.add(movement)
+    try:
+        db.commit()
+        db.refresh(movement)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Duplicate or conflicting stock movement") from None
+    return movement
+
+
+@app.get(settings.api_v1_prefix + "/inventory/balances", response_model=list[StockBalanceResponse])
+def list_stock_balances(warehouse_id: str | None = None, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    from sqlalchemy import func
+    _, company_id, _ = scope
+    query = db.query(
+        StockMovement.warehouse_id,
+        StockMovement.product_id,
+        func.sum(StockMovement.quantity_delta_milli).label("quantity_milli"),
+    ).filter(StockMovement.company_id == company_id)
+    if warehouse_id:
+        query = query.filter(StockMovement.warehouse_id == warehouse_id)
+    rows = query.group_by(StockMovement.warehouse_id, StockMovement.product_id).order_by(
+        StockMovement.warehouse_id, StockMovement.product_id
+    ).all()
+    return [
+        StockBalanceResponse(warehouse_id=row.warehouse_id, product_id=row.product_id, quantity_milli=row.quantity_milli)
+        for row in rows
+    ]
