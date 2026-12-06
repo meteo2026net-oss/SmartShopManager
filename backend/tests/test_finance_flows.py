@@ -166,10 +166,12 @@ def test_cash_account_sync_preserves_client_generated_identifier():
     assert created.status_code == 201, created.text
     assert created.json()["id"] == local_account_id
 
+    local_transaction_id = str(uuid4())
     movement = client.post(
         f"/api/v1/companies/{company_id}/cash/transactions",
         headers={**headers, "Idempotency-Key": "offline-cash-transaction-id-001"},
         json={
+            "id": local_transaction_id,
             "account_id": local_account_id,
             "direction": "in",
             "category": "offline sale",
@@ -179,3 +181,4 @@ def test_cash_account_sync_preserves_client_generated_identifier():
     )
     assert movement.status_code == 201, movement.text
     assert movement.json()["account_id"] == local_account_id
+    assert movement.json()["id"] == local_transaction_id
