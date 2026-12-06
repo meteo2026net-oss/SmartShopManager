@@ -1,0 +1,61 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// Small transport layer for the central API. Pass the access token from the
+/// app's secure session store; never persist it in ordinary preferences.
+class ApiClient {
+  ApiClient({
+    required String baseUrl,
+    http.Client? client,
+    Future<String?> Function()? tokenProvider,
+  })  : _baseUri = Uri.parse(baseUrl),
+        _client = client ?? http.Client(),
+        _tokenProvider = tokenProvider;
+
+  final Uri _baseUri;
+  final http.Client _client;
+  final Future<String?> Function()? _tokenProvider;
+
+  Future<Map<String, dynamic>> get(String path) => _send('GET', path);
+  Future<Map<String, dynamic>> post(String path, {Map<String, dynamic>? body}) =>
+      _send('POST', path, body: body);
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    final token = await _tokenProvider?.call();
+    final headers = <String, String>{'Accept': 'application/json'};
+    if (body != null) headers['Content-Type'] = 'application/json';
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    final uri = _baseUri.resolve(path);
+    final request = method == 'GET'
+        ? _client.get(uri, headers: headers)
+        : _client.post(uri, headers: headers, body: jsonEncode(body ?? const {}));
+    final response = await request.timeout(const Duration(seconds: 20));
+    final decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final detail = decoded is Map<String, dynamic>
+          ? decoded['detail']?.toString() ?? 'Request failed'
+          : 'Request failed';
+      throw ApiException(response.statusCode, detail);
+    }
+    if (decoded is Map<String, dynamic>) return decoded;
+    return {'items': decoded};
+  }
+
+  void close() => _client.close();
+}
+
+class ApiException implements Exception {
+  const ApiException(this.statusCode, this.message);
+  final int statusCode;
+  final String message;
+
+  @override
+  String toString() => 'ApiException($statusCode): $message';
+}
