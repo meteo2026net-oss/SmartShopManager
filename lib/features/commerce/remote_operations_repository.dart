@@ -15,12 +15,18 @@ class RemoteOperationsRepository {
     this._api, {
     SyncOutboxRepository? outbox,
     Future<void> Function()? syncNow,
+    Future<void> Function(String companyId, String key, Object payload)? cacheWriter,
+    Future<Object?> Function(String key)? cacheReader,
   })  : _outbox = outbox ?? SyncOutboxRepository(),
-        _syncNow = syncNow;
+        _syncNow = syncNow,
+        _cacheWriter = cacheWriter,
+        _cacheReader = cacheReader;
 
   final ApiClient _api;
   final SyncOutboxRepository _outbox;
   final Future<void> Function()? _syncNow;
+  final Future<void> Function(String companyId, String key, Object payload)? _cacheWriter;
+  final Future<Object?> Function(String key)? _cacheReader;
   static const _uuid = Uuid();
 
   Future<List<Map<String, dynamic>>> branches(String companyId) => _cachedList(companyId, '/api/v1/companies/$companyId/branches');
@@ -475,6 +481,11 @@ class RemoteOperationsRepository {
   }
 
   Future<void> _storeCache(String companyId, String key, Object payload) async {
+    final writer = _cacheWriter;
+    if (writer != null) {
+      await writer(companyId, key, payload);
+      return;
+    }
     final db = await AppDatabase.instance.database;
     await db.insert('api_response_cache', {
       'cache_key': key,
@@ -485,6 +496,8 @@ class RemoteOperationsRepository {
   }
 
   Future<Object?> _readCache(String key) async {
+    final reader = _cacheReader;
+    if (reader != null) return reader(key);
     final db = await AppDatabase.instance.database;
     final rows = await db.query('api_response_cache',
       columns: ['payload_json'], where: 'cache_key = ?', whereArgs: [key], limit: 1);
