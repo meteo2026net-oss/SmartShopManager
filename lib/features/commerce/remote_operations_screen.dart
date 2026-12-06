@@ -476,6 +476,68 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         ],
       );
 
+  Future<void> _addBranch() async {
+    final name = TextEditingController();
+    final code = TextEditingController();
+    final address = TextEditingController();
+    final values = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: widgets.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('إضافة فرع جديد'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم الفرع')),
+              TextField(controller: code, decoration: const InputDecoration(labelText: 'رمز الفرع')),
+              TextField(controller: address, decoration: const InputDecoration(labelText: 'العنوان (اختياري)')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () {
+                if (name.text.trim().length >= 2 && code.text.trim().length >= 2) {
+                  Navigator.pop(dialogContext, {
+                    'name': name.text.trim(),
+                    'code': code.text.trim(),
+                    'address': address.text.trim(),
+                  });
+                }
+              },
+              child: const Text('حفظ الفرع'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+    code.dispose();
+    address.dispose();
+    if (values == null || !mounted) return;
+    try {
+      await widget.repository.createBranch(
+        widget.companyId,
+        name: values['name']!,
+        code: values['code']!,
+        address: values['address']!.isEmpty ? null : values['address'],
+      );
+      if (mounted) {
+        _refresh();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم إنشاء الفرع، ويمكنك إضافة مستودع له')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر إنشاء الفرع: ' + error.toString())),
+        );
+      }
+    }
+  }
+
   Future<void> _addWarehouse(_OperationsData data) async {
     if (data.branches.isEmpty) return;
     final name = TextEditingController();
@@ -561,6 +623,12 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         Row(
           children: [
             Expanded(child: Text('أرصدة المخزون حسب المستودع', style: Theme.of(context).textTheme.titleLarge)),
+            OutlinedButton.icon(
+              onPressed: _addBranch,
+              icon: const Icon(Icons.store_mall_directory_outlined),
+              label: const Text('فرع جديد'),
+            ),
+            const SizedBox(width: 6),
             OutlinedButton.icon(
               onPressed: () => _addWarehouse(data),
               icon: const Icon(Icons.add_business),
