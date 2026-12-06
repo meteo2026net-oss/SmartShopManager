@@ -8,7 +8,7 @@ class ExpensesRepository {
       : _local = local ?? LocalExpensesRepository();
 
   final ApiClient _api;
-  final LocalExpensesRepository _local;
+  final ExpensesLocalStore _local;
 
   Future<List<Map<String, dynamic>>> list(String companyId) async {
     try {
