@@ -84,3 +84,6 @@
 - [x] Cash accounts, incoming/outgoing transaction ledger, customer receipts, and derived account/customer balances
 - [ ] Supplier balances and purchase-order settlement
 - [ ] Returns, refunds, and cash reversal workflow
+
+- [x] Supplier purchase orders with partial/full receiving and atomic stock ledger integration
+- [ ] Supplier balances and purchase invoice settlement
