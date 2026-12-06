@@ -106,6 +106,37 @@ void main() {
     api.close();
   });
 
+  test('RemoteOperationsRepository queues stock adjustments for offline sync', () async {
+    final outbox = _RecordingOutbox();
+    var syncCalls = 0;
+    final api = ApiClient(baseUrl: 'https://api.example.test');
+    final repository = RemoteOperationsRepository(
+      api,
+      outbox: outbox,
+      syncNow: () async { syncCalls += 1; },
+    );
+    final operationId = await repository.queueStockAdjustment(
+      'company-1',
+      branchId: 'branch-1',
+      warehouseId: 'warehouse-1',
+      productId: 'product-1',
+      quantityDelta: -2,
+      reason: 'Damaged goods',
+    );
+    expect(outbox.entityType, 'stock_adjustment');
+    expect(outbox.entityId, operationId);
+    expect(outbox.idempotencyKey, operationId);
+    expect(outbox.payload, {
+      'branchId': 'branch-1',
+      'warehouseId': 'warehouse-1',
+      'productId': 'product-1',
+      'quantityDelta': -2,
+      'reason': 'Damaged goods',
+    });
+    expect(syncCalls, 1);
+    api.close();
+  });
+
   test('RemoteOperationsRepository creates a company branch', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
