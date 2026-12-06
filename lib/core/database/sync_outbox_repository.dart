@@ -135,21 +135,38 @@ class SyncOutboxRepository {
   Future<void> markSynced(String id, {DateTime? now}) async {
     final timestamp = (now ?? DateTime.now().toUtc()).toUtc().toIso8601String();
     final db = await _database.database;
-    final changed = await db.update(
-      'sync_outbox',
-      {
-        'state': 'synced',
-        'synced_at': timestamp,
-        'updated_at': timestamp,
-        'last_error': null,
-        'next_attempt_at': null,
-      },
-      where: "id = ? AND state = 'sending'",
-      whereArgs: [id],
-    );
-    if (changed != 1) {
-      throw StateError('Only a claimed operation can be marked as synced');
-    }
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'sync_outbox',
+        columns: ['entity_type', 'entity_id'],
+        where: "id = ? AND state = 'sending'",
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        throw StateError('Only a claimed operation can be marked as synced');
+      }
+      await txn.update(
+        'sync_outbox',
+        {
+          'state': 'synced',
+          'synced_at': timestamp,
+          'updated_at': timestamp,
+          'last_error': null,
+          'next_attempt_at': null,
+        },
+        where: "id = ? AND state = 'sending'",
+        whereArgs: [id],
+      );
+      if (rows.first['entity_type'] == 'expense') {
+        await txn.update(
+          'operating_expenses_local',
+          {'sync_state': 'synced'},
+          where: 'id = ?',
+          whereArgs: [rows.first['entity_id']],
+        );
+      }
+    });
   }
 
   Future<void> markRetryableFailure(
