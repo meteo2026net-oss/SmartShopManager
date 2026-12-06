@@ -216,3 +216,43 @@ void main() {
   });
 
 }
+
+
+
+  test('FinanceRepository sends cash history filters and isolates filtered cache', () async {
+    String? storedKey;
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async {
+        expect(request.url.path, '/api/v1/companies/company-1/cash/transactions');
+        expect(request.url.queryParameters['account_id'], 'account-7');
+        expect(request.url.queryParameters['direction'], 'out');
+        expect(request.url.queryParameters['limit'], '25');
+        expect(request.url.queryParameters['offset'], '50');
+        return http.Response(
+          jsonEncode({'items': [{'id': 'filtered-tx', 'direction': 'out'}]}),
+          200,
+        );
+      }),
+    );
+    final repository = FinanceRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        storedKey = key;
+        expect(key, contains('direction=out'));
+        expect(key, contains('account_id=account-7'));
+      },
+    );
+
+    final rows = await repository.transactions(
+      'company-1',
+      accountId: 'account-7',
+      direction: 'out',
+      limit: 25,
+      offset: 50,
+    );
+
+    expect(rows.single['id'], 'filtered-tx');
+    expect(storedKey, isNotNull);
+    api.close();
+  });
