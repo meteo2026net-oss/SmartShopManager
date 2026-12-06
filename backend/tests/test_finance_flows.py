@@ -39,12 +39,20 @@ def test_cash_account_transactions_update_balance_and_prevent_overdraft():
         "amount_minor": 1000, "currency_code": "GBP",
     })
     assert incoming.status_code == 201, incoming.text
+    journal_after_incoming = client.get(f"/api/v1/companies/{company_id}/accounting/journal", headers=headers)
+    incoming_entry = next(row for row in journal_after_incoming.json() if row["reference"] == incoming.json()["id"])
+    assert incoming_entry["total_debit_minor"] == 1000
+    assert incoming_entry["total_credit_minor"] == 1000
     outgoing = client.post(f"/api/v1/companies/{company_id}/cash/transactions", headers=headers, json={
         "account_id": account_id, "direction": "out", "category": "rent",
         "amount_minor": 500, "currency_code": "GBP",
     })
     assert outgoing.status_code == 201, outgoing.text
     assert outgoing.json()["balance_minor"] == 1500
+    journal_after_outgoing = client.get(f"/api/v1/companies/{company_id}/accounting/journal", headers=headers)
+    outgoing_entry = next(row for row in journal_after_outgoing.json() if row["reference"] == outgoing.json()["id"])
+    assert outgoing_entry["total_debit_minor"] == 500
+    assert outgoing_entry["total_credit_minor"] == 500
     overdraft = client.post(f"/api/v1/companies/{company_id}/cash/transactions", headers=headers, json={
         "account_id": account_id, "direction": "out", "category": "large expense",
         "amount_minor": 1501, "currency_code": "GBP",
