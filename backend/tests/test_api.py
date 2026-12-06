@@ -432,3 +432,90 @@ def test_purchase_orders_reject_cross_company_supplier_and_warehouse(client):
         "lines": [{"product_id": product.json()["id"], "quantity_ordered_milli": 1000}],
     })
     assert response.status_code == 422
+
+
+def test_repair_work_order_consumes_parts_only_on_completion(client):
+    headers, company_id = create_workspace(client, "repair-flow@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    customer = client.post("/api/v1/contacts", headers=scoped, json={
+        "contact_type": "customer", "name": "Repair Customer"
+    })
+    product = client.post("/api/v1/products", headers=scoped, json={
+        "sku": "REPAIR-PART", "name": "Replacement screen", "unit_price_minor": 3000
+    })
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json={
+        "code": "REPAIR-WH", "name": "Repair parts warehouse"
+    })
+    opening = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 2000,
+        "movement_type": "receipt",
+        "idempotency_key": "repair-stock-opening",
+    })
+    assert customer.status_code == 201
+    assert product.status_code == 201
+    assert warehouse.status_code == 201
+    assert opening.status_code == 201
+    repair = client.post("/api/v1/repairs", headers=scoped, json={
+        "ticket_number": "REP-0001",
+        "customer_id": customer.json()["id"],
+        "warehouse_id": warehouse.json()["id"],
+        "device_type": "Mobile phone",
+        "brand": "Example",
+        "model": "X1",
+        "issue_description": "Screen is not responding",
+        "parts": [{"product_id": product.json()["id"], "quantity_milli": 1000}],
+    })
+    assert repair.status_code == 201
+    assert repair.json()["status"] == "received"
+    assert client.get("/api/v1/inventory/balances", headers=scoped).json()[0]["quantity_milli"] == 2000
+    diagnosing = client.post(f"/api/v1/repairs/{repair.json()['id']}/transition", headers=scoped, json={
+        "status": "diagnosing", "diagnosis": "Screen module needs replacement"
+    })
+    assert diagnosing.status_code == 200
+    in_progress = client.post(f"/api/v1/repairs/{repair.json()['id']}/transition", headers=scoped, json={
+        "status": "in_progress"
+    })
+    assert in_progress.status_code == 200
+    completed = client.post(f"/api/v1/repairs/{repair.json()['id']}/transition", headers=scoped, json={
+        "status": "completed", "final_cost_minor": 4500
+    })
+    assert completed.status_code == 200
+    assert completed.json()["completed_at"] is not None
+    assert client.get("/api/v1/inventory/balances", headers=scoped).json()[0]["quantity_milli"] == 1000
+    repeated = client.post(f"/api/v1/repairs/{repair.json()['id']}/transition", headers=scoped, json={
+        "status": "completed"
+    })
+    assert repeated.status_code == 409
+    delivered = client.post(f"/api/v1/repairs/{repair.json()['id']}/transition", headers=scoped, json={
+        "status": "delivered"
+    })
+    assert delivered.status_code == 200
+    assert delivered.json()["status"] == "delivered"
+
+
+def test_repair_completion_rejects_insufficient_parts_stock(client):
+    headers, company_id = create_workspace(client, "repair-shortage@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    product = client.post("/api/v1/products", headers=scoped, json={
+        "sku": "REPAIR-NO-STOCK", "name": "Battery"
+    })
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json={
+        "code": "REPAIR-EMPTY", "name": "Empty repair warehouse"
+    })
+    repair = client.post("/api/v1/repairs", headers=scoped, json={
+        "ticket_number": "REP-EMPTY-01",
+        "warehouse_id": warehouse.json()["id"],
+        "device_type": "Tablet",
+        "issue_description": "Battery replacement requested",
+        "parts": [{"product_id": product.json()["id"], "quantity_milli": 1000}],
+    })
+    assert repair.status_code == 201
+    client.post(f"/api/v1/repairs/{repair.json()['id']}/transition", headers=scoped, json={"status": "diagnosing"})
+    client.post(f"/api/v1/repairs/{repair.json()['id']}/transition", headers=scoped, json={"status": "in_progress"})
+    rejected = client.post(f"/api/v1/repairs/{repair.json()['id']}/transition", headers=scoped, json={"status": "completed"})
+    assert rejected.status_code == 409
+    listed = client.get("/api/v1/repairs", headers=scoped).json()
+    saved = next(item for item in listed if item["id"] == repair.json()["id"])
+    assert saved["status"] == "in_progress"
