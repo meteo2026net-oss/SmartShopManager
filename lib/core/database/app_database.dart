@@ -206,6 +206,10 @@ class AppDatabase {
     await db.execute('ALTER TABLE sync_outbox ADD COLUMN idempotency_key TEXT');
     await db.execute('ALTER TABLE sync_outbox ADD COLUMN next_attempt_at TEXT');
     await db.execute('ALTER TABLE sync_outbox ADD COLUMN updated_at TEXT');
+    // Existing queued rows predate idempotency metadata. Backfill a stable key
+    // from their immutable local operation ID before the worker can claim them.
+    await db.execute('UPDATE sync_outbox SET idempotency_key = id WHERE idempotency_key IS NULL');
+    await db.execute('UPDATE sync_outbox SET updated_at = created_at WHERE updated_at IS NULL');
     await db.execute('CREATE UNIQUE INDEX idx_sync_outbox_idempotency ON sync_outbox(idempotency_key)');
     await db.execute('CREATE INDEX idx_sync_outbox_state_retry ON sync_outbox(state, next_attempt_at, created_at)');
   }
