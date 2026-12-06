@@ -1,7 +1,9 @@
+import hashlib
+import json
 import uuid
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +14,7 @@ from ..database import get_db
 from ..dependencies import get_current_user, require_company_membership
 from ..models import Branch, Product, StockMovement, User, Warehouse
 from ..commerce_models import (
-    InvoicePayment, OperatingExpense, PurchaseOrder, PurchaseOrderLine,
+    IdempotencyRecord, InvoicePayment, OperatingExpense, PurchaseOrder, PurchaseOrderLine,
     SalesInvoice, SalesInvoiceLine,
 )
 
@@ -72,6 +74,11 @@ class ExpenseCreate(BaseModel):
     description: str = Field(min_length=2, max_length=2000)
     amount_minor: int = Field(gt=0, le=1000000000)
     payment_method: str = Field(pattern="^(cash|card|bank_transfer|other)$")
+
+
+def _idempotency_hash(payload: BaseModel) -> str:
+    canonical = json.dumps(payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _company_branch_warehouse(db: Session, company_id: uuid.UUID, branch_id: uuid.UUID, warehouse_id: uuid.UUID):
@@ -159,8 +166,32 @@ def list_sales(company_id: uuid.UUID, user: User = Depends(get_current_user), db
 
 
 @router.post("/companies/{company_id}/sales", status_code=status.HTTP_201_CREATED)
-def create_sale(company_id: uuid.UUID, payload: SaleCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_sale(
+    company_id: uuid.UUID,
+    payload: SaleCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "cashier"})
+    request_hash = _idempotency_hash(payload) if idempotency_key else None
+    endpoint = f"POST:/companies/{company_id}/sales"
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        prior = db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.company_id == company_id,
+            IdempotencyRecord.user_id == user.id,
+            IdempotencyRecord.endpoint == endpoint,
+            IdempotencyRecord.key == idempotency_key,
+        ))
+        if prior is not None:
+            if prior.request_hash != request_hash:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
+            if prior.response_json is None:
+                raise HTTPException(status_code=409, detail="An identical request is still being processed")
+            return prior.response_json
     _, warehouse = _company_branch_warehouse(db, company_id, payload.branch_id, payload.warehouse_id)
 
     quantities = defaultdict(int)
@@ -206,6 +237,16 @@ def create_sale(company_id: uuid.UUID, payload: SaleCreate, user: User = Depends
         created_by=user.id,
     )
     db.add(invoice)
+    idempotency_record = None
+    if idempotency_key is not None:
+        idempotency_record = IdempotencyRecord(
+            company_id=company_id,
+            user_id=user.id,
+            endpoint=endpoint,
+            key=idempotency_key,
+            request_hash=request_hash,
+        )
+        db.add(idempotency_record)
     try:
         db.flush()
         for line in payload.lines:
@@ -263,14 +304,29 @@ def create_sale(company_id: uuid.UUID, payload: SaleCreate, user: User = Depends
                     (accounts["SYS-AR"], 0, payload.initial_payment_minor),
                 ],
             )
+        response = {
+            "id": str(invoice.id), "invoice_number": invoice.invoice_number,
+            "subtotal_minor": subtotal, "discount_minor": payload.discount_minor,
+            "total_minor": total, "paid_minor": invoice.paid_minor, "status": invoice.status,
+        }
+        if idempotency_record is not None:
+            idempotency_record.response_json = response
         db.commit()
     except IntegrityError:
         db.rollback()
+        if idempotency_key is not None:
+            prior = db.scalar(select(IdempotencyRecord).where(
+                IdempotencyRecord.company_id == company_id,
+                IdempotencyRecord.user_id == user.id,
+                IdempotencyRecord.endpoint == endpoint,
+                IdempotencyRecord.key == idempotency_key,
+            ))
+            if prior is not None and prior.request_hash == request_hash and prior.response_json is not None:
+                return prior.response_json
+            if prior is not None:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request") from None
         raise HTTPException(status_code=409, detail="Invoice number already exists or a related record changed") from None
-    db.refresh(invoice)
-    return {"id": str(invoice.id), "invoice_number": invoice.invoice_number,
-            "subtotal_minor": subtotal, "discount_minor": payload.discount_minor,
-            "total_minor": total, "paid_minor": invoice.paid_minor, "status": invoice.status}
+    return response
 
 
 @router.post("/companies/{company_id}/sales/{invoice_id}/payments", status_code=status.HTTP_201_CREATED)
