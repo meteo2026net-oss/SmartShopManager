@@ -240,3 +240,68 @@ class SyncOutboxEntry {
     );
   }
 }
+
+
+typedef SyncOutboxSender = Future<Map<String, dynamic>> Function(
+  SyncOutboxEntry entry,
+);
+
+class SyncBatchResult {
+  const SyncBatchResult({
+    required this.claimed,
+    required this.synced,
+    required this.retryScheduled,
+    required this.deadLettered,
+  });
+
+  final int claimed;
+  final int synced;
+  final int retryScheduled;
+  final int deadLettered;
+}
+
+/// Executes a claimed batch sequentially. The sender maps an entry to the
+/// correct authenticated API call and must forward entry.idempotencyKey.
+class SyncOutboxWorker {
+  SyncOutboxWorker({
+    required SyncOutboxRepository repository,
+    required SyncOutboxSender sender,
+    this.maxAttempts = 8,
+  })  : _repository = repository,
+        _sender = sender;
+
+  final SyncOutboxRepository _repository;
+  final SyncOutboxSender _sender;
+  final int maxAttempts;
+
+  Future<SyncBatchResult> runBatch({int limit = 20}) async {
+    final entries = await _repository.claimPending(limit: limit);
+    var synced = 0;
+    var retryScheduled = 0;
+    var deadLettered = 0;
+    for (final entry in entries) {
+      try {
+        await _sender(entry);
+        await _repository.markSynced(entry.id);
+        synced++;
+      } catch (error) {
+        await _repository.markRetryableFailure(
+          entry.id,
+          error,
+          maxAttempts: maxAttempts,
+        );
+        if (entry.attemptCount + 1 >= maxAttempts) {
+          deadLettered++;
+        } else {
+          retryScheduled++;
+        }
+      }
+    }
+    return SyncBatchResult(
+      claimed: entries.length,
+      synced: synced,
+      retryScheduled: retryScheduled,
+      deadLettered: deadLettered,
+    );
+  }
+}
