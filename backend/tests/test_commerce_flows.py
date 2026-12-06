@@ -195,7 +195,7 @@ def test_operating_expense_is_company_scoped_and_listed():
         headers={**headers, "Idempotency-Key": key},
         json=payload,
     )
-    assert replay.status_code == 200
+    assert replay.status_code == 201
     assert replay.json()["id"] == expense_id
     conflict = client.post(
         f"/api/v1/companies/{company_id}/expenses",
