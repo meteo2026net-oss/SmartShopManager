@@ -95,7 +95,7 @@ class SyncOutboxRepository {
           claimed.add(SyncOutboxEntry.fromMap({
             ...row,
             'state': 'sending',
-          }));
+          },));
         }
       }
       return claimed;
