@@ -1,0 +1,72 @@
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def workspace():
+    email = f"{uuid4()}@example.com"
+    response = client.post("/api/v1/auth/register", json={
+        "display_name": "Cash Owner", "email": email,
+        "password": "safe-test-password-2026", "company_name": "Cash Shop",
+        "base_currency": "GBP",
+    })
+    assert response.status_code == 201, response.text
+    headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+    company_id = client.get("/api/v1/companies", headers=headers).json()[0]["id"]
+    branch = client.get(f"/api/v1/companies/{company_id}/branches", headers=headers).json()[0]
+    return headers, company_id, branch["id"]
+
+
+def test_cash_account_transactions_update_balance_and_prevent_overdraft():
+    headers, company_id, branch_id = workspace()
+    created = client.post(f"/api/v1/companies/{company_id}/cash/accounts", headers=headers, json={
+        "branch_id": branch_id, "name": "Main till", "account_type": "cash",
+        "currency_code": "GBP", "opening_balance_minor": 1000,
+    })
+    assert created.status_code == 201, created.text
+    account_id = created.json()["id"]
+    incoming = client.post(f"/api/v1/companies/{company_id}/cash/transactions", headers=headers, json={
+        "account_id": account_id, "direction": "in", "category": "sale",
+        "amount_minor": 1000, "currency_code": "GBP",
+    })
+    assert incoming.status_code == 201, incoming.text
+    outgoing = client.post(f"/api/v1/companies/{company_id}/cash/transactions", headers=headers, json={
+        "account_id": account_id, "direction": "out", "category": "rent",
+        "amount_minor": 500, "currency_code": "GBP",
+    })
+    assert outgoing.status_code == 201, outgoing.text
+    assert outgoing.json()["balance_minor"] == 1500
+    overdraft = client.post(f"/api/v1/companies/{company_id}/cash/transactions", headers=headers, json={
+        "account_id": account_id, "direction": "out", "category": "large expense",
+        "amount_minor": 1501, "currency_code": "GBP",
+    })
+    assert overdraft.status_code == 409
+    accounts = client.get(f"/api/v1/companies/{company_id}/cash/accounts", headers=headers)
+    assert accounts.status_code == 200
+    assert accounts.json()[0]["balance_minor"] == 1500
+
+
+def test_cash_account_rejects_wrong_currency_and_cross_company_access():
+    headers, company_id, branch_id = workspace()
+    created = client.post(f"/api/v1/companies/{company_id}/cash/accounts", headers=headers, json={
+        "branch_id": branch_id, "name": "Bank", "account_type": "bank",
+        "currency_code": "GBP", "opening_balance_minor": 5000,
+    })
+    assert created.status_code == 201
+    wrong_currency = client.post(f"/api/v1/companies/{company_id}/cash/transactions", headers=headers, json={
+        "account_id": created.json()["id"], "direction": "in", "category": "deposit",
+        "amount_minor": 100, "currency_code": "USD",
+    })
+    assert wrong_currency.status_code == 422
+    other_headers, other_company, _ = workspace()
+    foreign = client.get(f"/api/v1/companies/{other_company}/cash/accounts", headers=headers)
+    assert foreign.status_code == 404
+    forbidden = client.post(f"/api/v1/companies/{other_company}/cash/transactions", headers=headers, json={
+        "account_id": created.json()["id"], "direction": "in", "category": "deposit",
+        "amount_minor": 100, "currency_code": "GBP",
+    })
+    assert forbidden.status_code == 404
