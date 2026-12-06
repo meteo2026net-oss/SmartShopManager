@@ -102,3 +102,12 @@ Migration `0005_sale_warehouse` adds the optional warehouse reference to sales; 
 
 
 Supplier payables are derived by `GET /api/v1/supplier-balances`: received purchase quantities at their recorded unit costs, less outgoing cash transactions linked to each supplier contact. To record a supplier payment, create an outgoing `cash-transactions` entry with that supplier's `contact_id`.
+
+
+## Repair work orders
+
+- `POST /api/v1/repairs` opens a repair ticket with optional customer, branch, device details, IMEI, issue description, and spare parts.
+- `GET /api/v1/repairs` lists company-scoped tickets; an optional `status_filter` narrows the result.
+- `POST /api/v1/repairs/{repair_id}/transition` applies an allowed lifecycle transition: received → diagnosing → in progress → completed → delivered, with waiting-parts and cancellation paths.
+- Completing a repair locks the ticket and affected products, checks spare-part stock in the selected warehouse, then records all part issues and completion status in one transaction. Insufficient stock leaves the ticket in progress.
+- IMEI and ticket numbers are unique within a company. Migration `0008_repairs` adds repair tickets and parts with PostgreSQL RLS.
