@@ -60,3 +60,36 @@ def test_duplicate_registration_is_rejected(client):
         "currency_code": "GBP",
     })
     assert response.status_code == 409
+
+
+def test_contacts_are_company_scoped_and_can_be_archived(client):
+    headers, company_id = create_workspace(client, "contacts@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    created = client.post("/api/v1/contacts", headers=scoped, json={
+        "contact_type": "customer",
+        "name": "Customer One",
+        "phone": "+44123456789",
+        "email": "customer@example.com",
+    })
+    assert created.status_code == 201
+    contact_id = created.json()["id"]
+    assert client.get("/api/v1/contacts?contact_type=customer", headers=scoped).json()[0]["id"] == contact_id
+    archived = client.post(f"/api/v1/contacts/{contact_id}/archive", headers=scoped)
+    assert archived.status_code == 200
+    assert archived.json()["is_active"] is False
+    assert client.get("/api/v1/contacts", headers=scoped).json() == []
+
+
+def test_contact_cannot_be_read_from_another_company(client):
+    owner_headers, owner_company = create_workspace(client, "contact-owner@example.com")
+    owner_scope = {**owner_headers, "X-Company-ID": owner_company}
+    created = client.post("/api/v1/contacts", headers=owner_scope, json={
+        "contact_type": "supplier", "name": "Supplier One"
+    })
+    assert created.status_code == 201
+
+    other_headers, other_company = create_workspace(client, "contact-other@example.com")
+    other_scope = {**other_headers, "X-Company-ID": other_company}
+    assert client.get("/api/v1/contacts", headers=other_scope).json() == []
+    hidden = client.post(f"/api/v1/contacts/{created.json()['id']}/archive", headers=other_scope)
+    assert hidden.status_code == 404
