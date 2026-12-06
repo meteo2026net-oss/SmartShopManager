@@ -1,8 +1,7 @@
-// ignore_for_file: require_trailing_commas, prefer_interpolation_to_compose_strings
-
-import 'dart:ui' as ui;
+// ignore_for_file: deprecated_member_use, require_trailing_commas, prefer_interpolation_to_compose_strings
 
 import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart' as widgets;
 
 import 'remote_repairs_repository.dart';
 
@@ -84,7 +83,7 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => Directionality(
-          textDirection: ui.TextDirection.rtl,
+          textDirection: widgets.TextDirection.rtl,
           child: AlertDialog(
             title: const Text('تسجيل جهاز للصيانة'),
             content: SizedBox(
@@ -100,7 +99,7 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
                     TextField(controller: issue, maxLines: 3, decoration: const InputDecoration(labelText: 'العطل المبلغ عنه')),
                     TextField(controller: estimate, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'التكلفة التقديرية (أصغر وحدة)')),
                     DropdownButtonFormField<String>(
-                      value: branchId,
+                      initialValue: branchId,
                       decoration: const InputDecoration(labelText: 'فرع الاستلام'),
                       items: data.branches.map((row) => DropdownMenuItem(
                         value: row['id'].toString(),
@@ -196,7 +195,7 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
 
   @override
   Widget build(BuildContext context) => Directionality(
-        textDirection: ui.TextDirection.rtl,
+        textDirection: widgets.TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('طلبات الصيانة'),
