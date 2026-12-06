@@ -15,6 +15,8 @@ import 'package:smart_shop_manager/features/commerce/remote_operations_repositor
 import 'package:smart_shop_manager/features/commerce/remote_operations_screen.dart';
 import 'package:smart_shop_manager/features/finance/finance_repository.dart';
 import 'package:smart_shop_manager/features/finance/remote_cash_screen.dart';
+import 'package:smart_shop_manager/features/repairs/remote_repairs_repository.dart';
+import 'package:smart_shop_manager/features/repairs/remote_repairs_screen.dart';
 import 'package:smart_shop_manager/features/workspaces/workspace_repository.dart';
 
 class RemoteAuthGate extends StatefulWidget {
@@ -175,6 +177,23 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen> {
                             companyId: companyId,
                             currencyCode: currency,
                             repository: FinanceRepository(widget.api),
+                            loadBranches: () => WorkspaceRepository(widget.api).branches(companyId),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.build_circle_outlined),
+                      title: const Text('طلبات الصيانة'),
+                      subtitle: const Text('استقبال الأجهزة ومتابعة مراحل الإصلاح'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => RemoteRepairsScreen(
+                            companyId: companyId,
+                            repository: RemoteRepairsRepository(widget.api),
                             loadBranches: () => WorkspaceRepository(widget.api).branches(companyId),
                           ),
                         ),
