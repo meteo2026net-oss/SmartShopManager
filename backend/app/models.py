@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -69,8 +69,8 @@ class Product(Base):
     sku: Mapped[str] = mapped_column(String(80), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     barcode: Mapped[str | None] = mapped_column(String(120), index=True)
-    unit_price_minor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    cost_price_minor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    unit_price_minor: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    cost_price_minor: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 
@@ -81,7 +81,7 @@ class StockMovement(Base):
     branch_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("branches.id"))
     warehouse_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("warehouses.id"))
     product_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("products.id"))
-    quantity_delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity_delta: Mapped[int] = mapped_column(BigInteger, nullable=False)
     movement_type: Mapped[str] = mapped_column(String(40), nullable=False)
     reference_id: Mapped[str | None] = mapped_column(String(100))
     created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id"))
@@ -100,5 +100,5 @@ class RepairOrder(Base):
     device_description: Mapped[str] = mapped_column(String(240), nullable=False)
     reported_issue: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="received", nullable=False)
-    estimated_cost_minor: Mapped[int | None] = mapped_column(Integer)
+    estimated_cost_minor: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
