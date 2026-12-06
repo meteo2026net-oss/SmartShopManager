@@ -255,8 +255,6 @@ void main() {
     expect(storedKey, isNotNull);
     api.close();
   });
-}
-
 
   test('FinanceRepository loads ledger accounts and posts bank reconciliation', () async {
     var requestCount = 0;
@@ -295,3 +293,4 @@ void main() {
     expect(requestCount, 2);
     api.close();
   });
+}
