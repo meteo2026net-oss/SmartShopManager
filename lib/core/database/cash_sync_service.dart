@@ -18,7 +18,7 @@ class CashSyncService {
         _worker = SyncOutboxWorker(
           repository: repository ?? SyncOutboxRepository(),
           sender: CashOutboxSender(api).call,
-          supportedEntityTypes: const {'product', 'cash_account', 'cash_transaction'},
+          supportedEntityTypes: const {'sale', 'product', 'cash_account', 'cash_transaction'},
           isPermanentFailure: (error) =>
               error is ApiException &&
               const {400, 403, 409, 422}.contains(error.statusCode),
