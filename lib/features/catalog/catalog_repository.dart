@@ -27,7 +27,11 @@ class CatalogRepository {
       final result = items is! List
           ? const <Map<String, dynamic>>[]
           : items.whereType<Map<String, dynamic>>().toList(growable: false);
-      await _storeCache(companyId, key, result);
+      try {
+        await _storeCache(companyId, key, result);
+      } catch (_) {
+        // A local cache failure must not hide a successful API response.
+      }
       return result;
     } catch (_) {
       final cached = await _readCache(key);
