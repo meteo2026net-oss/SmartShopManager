@@ -5,7 +5,7 @@ class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
-  static const int schemaVersion = 6;
+  static const int schemaVersion = 7;
   Database? _database;
 
   Future<Database> get database async {
@@ -28,6 +28,7 @@ class AppDatabase {
         if (oldVersion < 4) await _createPurchaseSchema(db);
         if (oldVersion < 5) await _createFinanceSchema(db);
         if (oldVersion < 6) await _upgradeSyncOutbox(db);
+        if (oldVersion < 7) await _createSyncOutboxDefaultsTrigger(db);
       },
     );
     _database = db;
@@ -214,6 +215,23 @@ class AppDatabase {
     await db.execute('CREATE INDEX idx_sync_outbox_state_retry ON sync_outbox(state, next_attempt_at, created_at)');
   }
 
+  Future<void> _createSyncOutboxDefaultsTrigger(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_sync_outbox_defaults
+      AFTER INSERT ON sync_outbox
+      FOR EACH ROW
+      WHEN NEW.idempotency_key IS NULL OR NEW.updated_at IS NULL
+      BEGIN
+        UPDATE sync_outbox
+        SET idempotency_key = COALESCE(NEW.idempotency_key, NEW.id),
+            updated_at = COALESCE(NEW.updated_at, NEW.created_at),
+            state = COALESCE(NEW.state, 'pending'),
+            attempt_count = COALESCE(NEW.attempt_count, 0)
+        WHERE id = NEW.id;
+      END
+    ''');
+  }
+
   Future<void> _createSchema(Database db) async {
     final statements = <String>[
       '''CREATE TABLE companies (
@@ -355,6 +373,20 @@ class AppDatabase {
       'CREATE INDEX idx_repairs_branch_status ON repair_orders(intake_branch_id, status)',
       'CREATE INDEX idx_sync_outbox_created ON sync_outbox(created_at)',
       'CREATE INDEX idx_sync_outbox_state_retry ON sync_outbox(state, next_attempt_at, created_at)',
+      '''
+      CREATE TRIGGER IF NOT EXISTS trg_sync_outbox_defaults
+      AFTER INSERT ON sync_outbox
+      FOR EACH ROW
+      WHEN NEW.idempotency_key IS NULL OR NEW.updated_at IS NULL
+      BEGIN
+        UPDATE sync_outbox
+        SET idempotency_key = COALESCE(NEW.idempotency_key, NEW.id),
+            updated_at = COALESCE(NEW.updated_at, NEW.created_at),
+            state = COALESCE(NEW.state, 'pending'),
+            attempt_count = COALESCE(NEW.attempt_count, 0)
+        WHERE id = NEW.id;
+      END
+      ''',
       'CREATE INDEX idx_attachments_entity ON file_attachments(entity_type, entity_id)',
     ];
     await db.transaction((txn) async {
