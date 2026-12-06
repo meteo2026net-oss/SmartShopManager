@@ -1,0 +1,41 @@
+# SmartShopManager API
+
+FastAPI + PostgreSQL backend for the Flutter client.
+
+## Local development
+
+1. Copy `.env.example` to `.env`.
+2. Replace `JWT_SECRET_KEY` with a long random secret.
+3. Start PostgreSQL and the API:
+
+```bash
+docker compose up --build
+```
+
+The API is available at `http://localhost:8000`; OpenAPI docs are at `/docs` outside production.
+
+## First workspace
+
+`POST /api/v1/auth/register-workspace` creates the initial owner, company and membership in one transaction. Passwords are hashed with Argon2id. It returns a short-lived JWT access token.
+
+`POST /api/v1/auth/login` accepts JSON email/password. Send the token as `Authorization: Bearer <token>`.
+
+Company-scoped endpoints require `X-Company-ID`. Membership is checked on every request; records are always queried with the authenticated company ID. Roles currently recognized for write operations are owner, admin, manager and inventory.
+
+## Current API scope
+
+- Health and readiness checks.
+- Workspace registration, login and current-user profile.
+- List accessible companies.
+- Company-scoped branch and product create/list endpoints.
+- PostgreSQL schema migration through Alembic.
+
+## Security and production notes
+
+- Never deploy with the development JWT secret.
+- Put the API behind HTTPS and a trusted reverse proxy.
+- Restrict CORS to actual client origins.
+- Apply rate limiting, email verification, password reset, refresh-token rotation and MFA before public production.
+- Configure database backups and restore drills.
+- Add PostgreSQL row-level security before using shared database credentials in a multi-tenant production environment.
+- Do not expose database credentials or service secrets in Flutter.
