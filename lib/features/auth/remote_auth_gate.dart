@@ -11,6 +11,8 @@ import 'package:smart_shop_manager/features/auth/auth_repository.dart';
 import 'package:smart_shop_manager/features/auth/auth_screen.dart';
 import 'package:smart_shop_manager/features/employees/employee_repository.dart';
 import 'package:smart_shop_manager/features/employees/employees_screen.dart';
+import 'package:smart_shop_manager/features/commerce/remote_operations_repository.dart';
+import 'package:smart_shop_manager/features/commerce/remote_operations_screen.dart';
 import 'package:smart_shop_manager/features/workspaces/workspace_repository.dart';
 
 class RemoteAuthGate extends StatefulWidget {
@@ -159,6 +161,23 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.point_of_sale),
+                      title: const Text('المبيعات والمشتريات'),
+                      subtitle: const Text('فواتير البيع وأوامر الشراء والاستلام الجزئي'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => RemoteOperationsScreen(
+                            companyId: companyId,
+                            currencyCode: currency,
+                            repository: RemoteOperationsRepository(widget.api),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                   Card(
                     child: ListTile(
                       leading: const Icon(Icons.account_balance),
