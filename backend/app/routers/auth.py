@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..accounting_service import ensure_default_chart
 from ..database import get_db
 from ..models import Branch, Company, Membership, User, Warehouse
 from ..schemas import LoginRequest, RegisterRequest, TokenResponse
@@ -21,6 +22,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> TokenRe
     db.add_all([user, company])
     try:
         db.flush()
+        ensure_default_chart(db, company.id)
         db.add(Membership(user_id=user.id, company_id=company.id, role="owner"))
         branch = Branch(company_id=company.id, name="Main branch", code="MAIN")
         db.add(branch)
