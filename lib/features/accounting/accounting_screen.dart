@@ -1,3 +1,7 @@
+// ignore_for_file: deprecated_member_use, require_trailing_commas, prefer_interpolation_to_compose_strings
+
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -48,7 +52,7 @@ class _AccountingScreenState extends State<AccountingScreen> {
 
   @override
   Widget build(BuildContext context) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: ui.TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('المحاسبة'),
