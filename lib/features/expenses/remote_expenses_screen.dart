@@ -135,7 +135,7 @@ class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
       if (mounted) {
         _refresh();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم تسجيل المصروف وترحيله محاسبياً')),
+          const SnackBar(content: Text('تم حفظ المصروف محلياً؛ ستتم مزامنته وترحيله محاسبياً عند الاتصال')),
         );
       }
     } catch (error) {
@@ -187,7 +187,8 @@ class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
                       child: ListTile(
                         leading: const Icon(Icons.payments_outlined),
                         title: Text(row['category'].toString()),
-                        subtitle: Text(row['description'].toString() + ' · ' + row['payment_method'].toString()),
+                        subtitle: Text(row['description'].toString() + ' · ' + row['payment_method'].toString() +
+                            ' · ' + (row['sync_state'] == 'synced' ? 'متزامن' : 'بانتظار المزامنة')),
                         isThreeLine: true,
                         trailing: Text(_money(row['amount_minor'])),
                       ),
