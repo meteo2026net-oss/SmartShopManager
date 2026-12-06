@@ -193,3 +193,41 @@ def test_accounting_text_fields_reject_whitespace_only_values():
     )
     assert valid.status_code == 201, valid.text
     assert valid.json()["entry_number"] == "JE-TRIM-01"
+
+def test_journal_detail_returns_lines_and_is_tenant_scoped():
+    headers, company_id = create_workspace()
+    cash = create_account(headers, company_id, "1000", "asset")
+    sales = create_account(headers, company_id, "4000", "revenue")
+    posted = client.post(
+        f"/api/v1/companies/{company_id}/accounting/journal",
+        headers=headers,
+        json={
+            "entry_number": "JE-DETAIL-01",
+            "description": "Detailed cash sale",
+            "reference": "POS-DETAIL-01",
+            "lines": [
+                {"account_id": cash, "debit_minor": 4750, "credit_minor": 0},
+                {"account_id": sales, "debit_minor": 0, "credit_minor": 4750},
+            ],
+        },
+    )
+    assert posted.status_code == 201, posted.text
+    detail = client.get(
+        f"/api/v1/companies/{company_id}/accounting/journal/{posted.json()['id']}",
+        headers=headers,
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["entry_number"] == "JE-DETAIL-01"
+    assert detail.json()["reference"] == "POS-DETAIL-01"
+    assert len(detail.json()["lines"]) == 2
+    assert detail.json()["lines"][0]["account_code"] == "1000"
+    assert detail.json()["lines"][0]["debit_minor"] == 4750
+    assert detail.json()["lines"][1]["account_code"] == "4000"
+    assert detail.json()["lines"][1]["credit_minor"] == 4750
+
+    _, other_company = create_workspace()
+    hidden = client.get(
+        f"/api/v1/companies/{other_company}/accounting/journal/{posted.json()['id']}",
+        headers=headers,
+    )
+    assert hidden.status_code == 404

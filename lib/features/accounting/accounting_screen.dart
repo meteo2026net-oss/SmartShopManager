@@ -142,6 +142,7 @@ class _AccountingScreenState extends State<AccountingScreen> {
                     ),
                   for (final entry in data.entries)
                     ListTile(
+                      onTap: () => _showEntryDetails(entry),
                       leading: const Icon(Icons.receipt_long_outlined),
                       title: Text(entry['entry_number'].toString() +
                           ' · ' +
@@ -169,6 +170,75 @@ class _AccountingScreenState extends State<AccountingScreen> {
           ),
         ),
       );
+
+
+  Future<void> _showEntryDetails(Map<String, dynamic> entry) async {
+    try {
+      final detail = await widget.repository.journalEntryDetails(
+        widget.companyId,
+        entry['id'].toString(),
+      );
+      if (!mounted) return;
+      final lines = (detail['lines'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList(growable: false);
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Directionality(
+          textDirection: widgets.TextDirection.rtl,
+          child: AlertDialog(
+            title: Text('تفاصيل القيد ' + detail['entry_number'].toString()),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(detail['description'].toString()),
+                    if ((detail['reference'] ?? '').toString().isNotEmpty)
+                      Text('المرجع: ' + detail['reference'].toString()),
+                    Text('التاريخ: ' + detail['posted_at'].toString()),
+                    const Divider(),
+                    for (final line in lines)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(line['account_code'].toString() + ' · ' +
+                            line['account_name'].toString()),
+                        subtitle: Text((line['description'] ?? '').toString()),
+                        trailing: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text('مدين: ' + _money(line['debit_minor'])),
+                            Text('دائن: ' + _money(line['credit_minor'])),
+                          ],
+                        ),
+                      ),
+                    const Divider(),
+                    _totalRow('إجمالي المدين', _money(detail['total_debit_minor'])),
+                    _totalRow('إجمالي الدائن', _money(detail['total_credit_minor'])),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إغلاق'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحميل تفاصيل القيد: ' + error.toString())),
+        );
+      }
+    }
+  }
 
   Future<void> _showPostDialog(List<Map<String, dynamic>> accounts) async {
     if (accounts.length < 2) return;

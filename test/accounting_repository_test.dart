@@ -106,4 +106,45 @@ void main() {
     expect(result['total_debit_minor'], result['total_credit_minor']);
     api.close();
   });
+
+  test('AccountingRepository loads journal entry lines and totals', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path,
+          '/api/v1/companies/company-1/accounting/journal/entry-12');
+      return http.Response(
+        jsonEncode({
+          'id': 'entry-12',
+          'entry_number': 'JE-12',
+          'description': 'Cash sale',
+          'total_debit_minor': 1500,
+          'total_credit_minor': 1500,
+          'lines': [
+            {
+              'account_code': '1000',
+              'account_name': 'Cash',
+              'debit_minor': 1500,
+              'credit_minor': 0,
+            },
+            {
+              'account_code': '4000',
+              'account_name': 'Sales',
+              'debit_minor': 0,
+              'credit_minor': 1500,
+            },
+          ],
+        }),
+        200,
+      );
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = AccountingRepository(api);
+    final result = await repository.journalEntryDetails('company-1', 'entry-12');
+    expect(result['entry_number'], 'JE-12');
+    expect(result['lines'], hasLength(2));
+    expect(result['lines'][0]['account_code'], '1000');
+    expect(result['total_debit_minor'], result['total_credit_minor']);
+    api.close();
+  });
+
 }

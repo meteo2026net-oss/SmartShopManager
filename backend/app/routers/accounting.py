@@ -174,6 +174,47 @@ def post_journal_entry(company_id: uuid.UUID, payload: JournalEntryCreate,
             "total_debit_minor": total_debit, "total_credit_minor": total_credit}
 
 
+
+@router.get("/companies/{company_id}/accounting/journal/{entry_id}")
+def get_journal_entry(company_id: uuid.UUID, entry_id: uuid.UUID,
+                      user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db)
+    entry = db.scalar(select(JournalEntry).where(
+        JournalEntry.id == entry_id, JournalEntry.company_id == company_id,
+    ))
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Journal entry not found")
+    lines = db.execute(
+        select(JournalEntryLine, LedgerAccount)
+        .join(LedgerAccount, LedgerAccount.id == JournalEntryLine.account_id)
+        .where(
+            JournalEntryLine.entry_id == entry.id,
+            JournalEntryLine.company_id == company_id,
+            LedgerAccount.company_id == company_id,
+        )
+        .order_by(JournalEntryLine.id)
+    ).all()
+    return {
+        "id": str(entry.id),
+        "entry_number": entry.entry_number,
+        "description": entry.description,
+        "reference": entry.reference,
+        "status": entry.status,
+        "reversal_of_id": str(entry.reversal_of_id) if entry.reversal_of_id else None,
+        "total_debit_minor": entry.total_debit_minor,
+        "total_credit_minor": entry.total_credit_minor,
+        "posted_at": entry.posted_at.isoformat(),
+        "lines": [{
+            "account_id": str(line.account_id),
+            "account_code": account.code,
+            "account_name": account.name,
+            "description": line.description,
+            "debit_minor": line.debit_minor,
+            "credit_minor": line.credit_minor,
+        } for line, account in lines],
+    }
+
+
 @router.get("/companies/{company_id}/accounting/trial-balance")
 def trial_balance(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_company_membership(company_id, user, db)

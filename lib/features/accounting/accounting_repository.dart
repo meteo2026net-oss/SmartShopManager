@@ -32,6 +32,15 @@ class AccountingRepository {
     return _items(response);
   }
 
+  Future<Map<String, dynamic>> journalEntryDetails(
+    String companyId,
+    String entryId,
+  ) {
+    return _api.get(
+      '/api/v1/companies/$companyId/accounting/journal/$entryId',
+    );
+  }
+
   Future<Map<String, dynamic>> postJournalEntry(
     String companyId, {
     required String entryNumber,
