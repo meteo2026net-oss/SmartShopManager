@@ -366,6 +366,23 @@ def create_stock_movement(payload: StockMovementCreate, scope: tuple[User, str, 
     return movement
 
 
+@app.get(settings.api_v1_prefix + "/inventory/movements", response_model=list[StockMovementResponse])
+def list_stock_movements(
+    warehouse_id: str | None = None,
+    product_id: str | None = None,
+    limit: int = 100,
+    scope: tuple[User, str, str] = Depends(require_company_membership),
+    db: Session = Depends(get_db),
+):
+    _, company_id, _ = scope
+    query = db.query(StockMovement).filter(StockMovement.company_id == company_id)
+    if warehouse_id:
+        query = query.filter(StockMovement.warehouse_id == warehouse_id)
+    if product_id:
+        query = query.filter(StockMovement.product_id == product_id)
+    return query.order_by(StockMovement.created_at.desc()).limit(max(1, min(limit, 200))).all()
+
+
 @app.get(settings.api_v1_prefix + "/inventory/balances", response_model=list[StockBalanceResponse])
 def list_stock_balances(warehouse_id: str | None = None, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
     from sqlalchemy import func
