@@ -348,7 +348,8 @@ def test_sales_return_restocks_reverses_ledger_and_is_idempotent():
                 "quantity": 2,
                 "unit_price_minor": 1000,
             }],
-            "initial_payment_minor": 2000,
+            "discount_minor": 200,
+            "initial_payment_minor": 1800,
             "payment_method": "cash",
         },
     )
@@ -374,10 +375,10 @@ def test_sales_return_restocks_reverses_ledger_and_is_idempotent():
     assert returned.status_code == 201, returned.text
     assert replay.status_code == 201, replay.text
     assert replay.json() == returned.json()
-    assert returned.json()["total_minor"] == 1000
-    assert returned.json()["refunded_minor"] == 1000
-    assert returned.json()["invoice_total_minor"] == 1000
-    assert returned.json()["invoice_paid_minor"] == 1000
+    assert returned.json()["total_minor"] == 900
+    assert returned.json()["refunded_minor"] == 900
+    assert returned.json()["invoice_total_minor"] == 900
+    assert returned.json()["invoice_paid_minor"] == 900
     assert returned.json()["invoice_status"] == "paid"
 
     over_return = client.post(
