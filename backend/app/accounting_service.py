@@ -12,6 +12,7 @@ DEFAULT_CHART = {
     "SYS-AR": ("Accounts receivable", "asset"),
     "SYS-INVENTORY": ("Inventory", "asset"),
     "SYS-AP": ("Accounts payable", "liability"),
+    "SYS-CASH-CLEARING": ("Unclassified cash movements — reconciliation required", "liability"),
     "SYS-EQUITY": ("Opening equity", "equity"),
     "SYS-SALES": ("Sales revenue", "revenue"),
     "SYS-COGS": ("Cost of goods sold", "expense"),
