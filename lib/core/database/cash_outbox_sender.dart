@@ -23,6 +23,7 @@ class CashOutboxSender {
           '/api/v1/companies/${entry.companyId}/cash/accounts',
           idempotencyKey: entry.idempotencyKey,
           body: {
+            'id': _requiredString(payload, 'id'),
             'branch_id': _requiredString(payload, 'branchId'),
             'name': _requiredString(payload, 'name'),
             'account_type': _requiredString(payload, 'accountType'),
