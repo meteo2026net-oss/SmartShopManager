@@ -473,7 +473,7 @@ def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, s
             same = (
                 existing.cash_account_id == payload.cash_account_id
                 and existing.sale_id == payload.sale_id
-                and existing.contact_id == payload.contact_id
+                and (payload.contact_id is None or existing.contact_id == payload.contact_id)
                 and existing.direction == payload.direction
                 and existing.amount_minor == payload.amount_minor
                 and existing.payment_method == payload.payment_method
