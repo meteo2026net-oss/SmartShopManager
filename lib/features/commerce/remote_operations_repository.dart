@@ -117,7 +117,9 @@ class RemoteOperationsRepository {
     String companyId, String invoiceId,
   ) => _api.get('/api/v1/companies/$companyId/sales/$invoiceId');
 
-  Future<Map<String, dynamic>> createSalesReturn(
+  /// Persists a return locally before network delivery. The stable operation
+  /// UUID is reused as the server idempotency key on every retry.
+  Future<String> queueSalesReturn(
     String companyId,
     String invoiceId, {
     required String returnNumber,
@@ -125,18 +127,33 @@ class RemoteOperationsRepository {
     required String refundMethod,
     required String invoiceLineId,
     required int quantity,
-  }) => _api.post(
-        '/api/v1/companies/$companyId/sales/$invoiceId/returns',
-        idempotencyKey: _uuid.v4(),
-        body: {
-          'return_number': returnNumber,
-          'reason': reason,
-          'refund_method': refundMethod,
-          'lines': [
-            {'invoice_line_id': invoiceLineId, 'quantity': quantity},
-          ],
-        },
-      );
+  }) async {
+    if (companyId.trim().isEmpty || invoiceId.trim().isEmpty ||
+        returnNumber.trim().isEmpty || reason.trim().length < 3 ||
+        quantity <= 0) {
+      throw ArgumentError('A valid invoice, return number, reason, and quantity are required');
+    }
+    final operationId = _uuid.v4();
+    await _outbox.enqueue(
+      companyId: companyId,
+      entityType: 'sale_return',
+      entityId: operationId,
+      operation: 'create',
+      idempotencyKey: operationId,
+      payload: {
+        'invoiceId': invoiceId,
+        'returnNumber': returnNumber,
+        'reason': reason.trim(),
+        'refundMethod': refundMethod,
+        'lines': [
+          {'invoiceLineId': invoiceLineId, 'quantity': quantity},
+        ],
+      },
+    );
+    final sync = _syncNow;
+    if (sync != null) unawaited(sync().catchError((Object _) {}));
+    return operationId;
+  }
 
   Future<List<Map<String, dynamic>>> purchases(String companyId) async =>
       _list(await _api.get('/api/v1/companies/$companyId/purchases'));
