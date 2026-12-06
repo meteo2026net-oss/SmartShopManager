@@ -27,7 +27,7 @@ void main() {
       warehouseId: 'warehouse-1',
       invoiceNumber: 'INV-001',
       lines: [
-        {'product_id': 'product-1', 'quantity': 2, 'unit_price_minor': 500}
+        {'product_id': 'product-1', 'quantity': 2, 'unit_price_minor': 500},
       ],
       idempotencyKey: 'sale-create-001',
     );
