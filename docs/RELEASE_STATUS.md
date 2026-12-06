@@ -1,25 +1,27 @@
 # حالة الإصدار والتحقق
 
-آخر لقطة إصدار تم التحقق منها: 2026-12-06
+آخر لقطة تحقق: 2026-12-06
 
-## الالتزام الذي تم بناؤه
+## أحدث بناء Android Release متحقق منه
 - الفرع: `feat/central-api-foundation`
-- الالتزام: `66c78209f8d86adccc7310819688ae9e26683d1a`
-- رسالة الالتزام: `fix(flutter): cast remote operations load results safely`
+- الالتزام المبني: `7fc6267939a7f36f8c14779fa91b182ae1991a48`
+- Flutter CI: ناجح بالكامل (Analyze, Test, Android Release build, artifact upload).
+- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47644406802
+- Artifact: `smartshopmanager-android-release`
+- Artifact ID: `15986065319`
+- الحجم: 24,443,368 bytes
+- SHA-256: `83f8d32b04d15612d276c510661cff289e23a0ffa0306e38a95cfbb644b2d3c8`
+- صلاحية Artifact حسب GitHub: حتى 2027-03-06.
 
-## نتائج GitHub Actions
-- Flutter CI: ناجح، بما يشمل التحليل والاختبارات وبناء Android Release.
-- تشغيل Flutter CI: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47638188925
-- Backend CI: ناجح على الالتزام نفسه.
-- تشغيل Backend CI: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47638188953
+## أحدث تحقق متكامل لرأس PR
+- الالتزام: `312a1ec33054b743f3de9d03714509a6c67c3ccc`
+- Backend CI: ناجح؛ اختبارات الخادم وترحيلات PostgreSQL نجحت.
+- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47645814805
+- Flutter CI: ناجح؛ التحليل والاختبارات وبناء Android Release ورفع Artifact نجحت.
+- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47645814814
+- Artifact لهذا التشغيل: `smartshopmanager-android-release`, ID `15985734484`, الحجم 24,443,378 bytes.
 
-## ملف APK
-- اسم Artifact: `smartshopmanager-android-release`
-- Artifact ID: `15983450331`
-- الحجم: 24,424,503 bytes
-- SHA-256: `1b56664fe1d08d56934c221e444376ca992a1b63901e9dec0335057d605ad426`
-- صلاحية Artifact حسب GitHub: حتى 2027-03-06
-- رابط تشغيل GitHub Actions الذي يحتوي على الملف: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47638188925
+## حدود الإصدار
+هذه ملفات بناء Release متحققة آلياً، وليست إصداراً إنتاجياً نهائياً. لم يتم التحقق من تثبيت APK على أجهزة فعلية أو توقيع متجر نهائي أو نشر Backend إنتاجي. ما زالت المزامنة ثنائية الاتجاه وحل التعارضات، وتغطية بعض عمليات المخزون والمرتجعات، والتسويات والإقفال المحاسبي، واستكمال ضوابط التشغيل والنشر مطلوبة.
 
-## حدود هذه اللقطة
-هذا APK ناتج بناء CI للالتزام المذكور، وليس إعلاناً بأن التطبيق جاهز للنشر التجاري أو أن كل وظائفه مكتملة. لا يزال مطلوباً استكمال المزامنة ثنائية الاتجاه والعمل دون اتصال، دورة تحويل المخزون متعددة الفروع على الخادم، جلسات المستخدم والأمان التشغيلي، التسويات المحاسبية، واختبارات الأجهزة الفعلية والتوثيق التشغيلي.
+لا تضع عنوان API وهمياً في البناء: التطبيق يتطلب عنوان Backend منشوراً عبر `API_BASE_URL` لتفعيل وضع الخادم البعيد.
