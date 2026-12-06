@@ -27,6 +27,7 @@ class RemoteCashScreen extends StatefulWidget {
 class _RemoteCashScreenState extends State<RemoteCashScreen> {
   late Future<_CashData> _future;
   String _directionFilter = 'all';
+  String _accountFilter = 'all';
   @override
   void initState() {
     super.initState();
@@ -38,6 +39,7 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
       widget.repository.accounts(widget.companyId),
       widget.repository.transactions(
         widget.companyId,
+        accountId: _accountFilter == 'all' ? null : _accountFilter,
         direction: _directionFilter == 'all' ? null : _directionFilter,
       ),
       widget.loadBranches(),
@@ -328,6 +330,30 @@ class _RemoteCashScreenState extends State<RemoteCashScreen> {
                       ),
                     ],
                   ),
+                  DropdownButtonFormField<String>(
+                    value: data.accounts.any((row) => row['id'].toString() == _accountFilter)
+                        ? _accountFilter
+                        : 'all',
+                    decoration: const InputDecoration(
+                      labelText: 'تصفية حسب الصندوق أو الحساب البنكي',
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem(value: 'all', child: Text('جميع الحسابات')),
+                      ...data.accounts.map((row) => DropdownMenuItem(
+                        value: row['id'].toString(),
+                        child: Text(row['name'].toString()),
+                      )),
+                    ],
+                    onChanged: (value) {
+                      if (value == null || value == _accountFilter) return;
+                      setState(() {
+                        _accountFilter = value;
+                        _future = _load();
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 8),
                   if (data.transactions.isEmpty) const ListTile(title: Text('لا توجد حركات مسجلة')),
                   for (final row in data.transactions)
                     ListTile(
