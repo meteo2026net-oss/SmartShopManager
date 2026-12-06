@@ -1,0 +1,47 @@
+// ignore_for_file: require_trailing_commas
+
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:smart_shop_manager/core/network/api_client.dart';
+import 'package:smart_shop_manager/features/reports/remote_reports_repository.dart';
+
+void main() {
+  test('RemoteReportsRepository loads company-wide live summary', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v1/companies/company-1/reports/summary');
+      return http.Response(jsonEncode({
+        'sales_count': 3,
+        'sales_total_minor': 12000,
+        'sales_paid_minor': 9000,
+        'sales_due_minor': 3000,
+        'expenses_count': 2,
+        'expenses_total_minor': 2500,
+        'purchase_orders_count': 1,
+        'stock_units_net': 14,
+        'active_repairs_count': 2,
+      }), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteReportsRepository(api);
+    final summary = await repository.summary('company-1');
+    expect(summary['sales_due_minor'], 3000);
+    expect(summary['expenses_total_minor'], 2500);
+    api.close();
+  });
+
+  test('RemoteReportsRepository scopes summary to requested branch', () async {
+    final mock = MockClient((request) async {
+      expect(request.url.queryParameters['branch_id'], 'branch-1');
+      return http.Response(jsonEncode({'sales_count': 1}), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteReportsRepository(api);
+    final summary = await repository.summary('company-1', branchId: 'branch-1');
+    expect(summary['sales_count'], 1);
+    api.close();
+  });
+}

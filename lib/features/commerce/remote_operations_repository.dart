@@ -1,0 +1,249 @@
+// ignore_for_file: require_trailing_commas
+
+import 'dart:async';
+
+import 'package:uuid/uuid.dart';
+import 'package:smart_shop_manager/core/database/sync_outbox_repository.dart';
+import 'package:smart_shop_manager/core/network/api_client.dart';
+
+class RemoteOperationsRepository {
+  RemoteOperationsRepository(
+    this._api, {
+    SyncOutboxRepository? outbox,
+    Future<void> Function()? syncNow,
+  })  : _outbox = outbox ?? SyncOutboxRepository(),
+        _syncNow = syncNow;
+
+  final ApiClient _api;
+  final SyncOutboxRepository _outbox;
+  final Future<void> Function()? _syncNow;
+  static const _uuid = Uuid();
+
+  Future<List<Map<String, dynamic>>> branches(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/branches'));
+
+  Future<List<Map<String, dynamic>>> warehouses(
+    String companyId, String branchId,
+  ) async => _list(await _api.get(
+        '/api/v1/companies/$companyId/warehouses?branch_id=$branchId',
+      ));
+
+  Future<List<Map<String, dynamic>>> products(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/products'));
+
+  Future<List<Map<String, dynamic>>> allWarehouses(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/warehouses'));
+
+
+
+  Future<Map<String, dynamic>> createBranch(
+    String companyId, {
+    required String name,
+    required String code,
+    String? address,
+  }) => _api.post('/api/v1/companies/$companyId/branches', body: {
+        'name': name,
+        'code': code,
+        if (address != null) 'address': address,
+      });
+
+  Future<Map<String, dynamic>> createWarehouse(
+    String companyId, {
+    required String branchId,
+    required String name,
+    required String code,
+  }) => _api.post('/api/v1/companies/$companyId/warehouses', body: {
+        'branch_id': branchId,
+        'name': name,
+        'code': code,
+      });
+
+  Future<List<Map<String, dynamic>>> stock(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/stock'));
+
+
+  Future<Map<String, dynamic>> adjustStock(
+    String companyId, {
+    required String branchId,
+    required String warehouseId,
+    required String productId,
+    required int quantityDelta,
+    required String reason,
+    String? idempotencyKey,
+  }) => _api.post('/api/v1/companies/$companyId/stock/adjustments',
+      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
+        'branch_id': branchId,
+        'warehouse_id': warehouseId,
+        'product_id': productId,
+        'quantity_delta': quantityDelta,
+        'reason': reason,
+      });
+
+  Future<Map<String, dynamic>> transferStock(
+    String companyId, {
+    required String branchId,
+    required String sourceWarehouseId,
+    required String destinationWarehouseId,
+    required String productId,
+    required int quantity,
+    String? idempotencyKey,
+  }) => _api.post('/api/v1/companies/$companyId/stock/transfers',
+      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
+        'branch_id': branchId,
+        'source_warehouse_id': sourceWarehouseId,
+        'destination_warehouse_id': destinationWarehouseId,
+        'product_id': productId,
+        'quantity': quantity,
+      });
+
+
+  Future<List<Map<String, dynamic>>> stockMovements(
+    String companyId, {
+    String? warehouseId,
+    String? productId,
+  }) async {
+    final query = <String>['limit=100'];
+    if (warehouseId != null) query.add('warehouse_id=$warehouseId');
+    if (productId != null) query.add('product_id=$productId');
+    return _list(await _api.get(
+      '/api/v1/companies/$companyId/stock/movements?${query.join('&')}',
+    ));
+  }
+
+  Future<List<Map<String, dynamic>>> sales(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/sales'));
+
+  Future<List<Map<String, dynamic>>> purchases(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/purchases'));
+
+  Future<Map<String, dynamic>> purchaseDetail(
+    String companyId, String orderId,
+  ) => _api.get('/api/v1/companies/$companyId/purchases/$orderId');
+
+
+  /// Persists a payment locally before attempting network delivery.
+  /// The same UUID is retained as the server idempotency key for every retry.
+  Future<String> queuePayment(
+    String companyId,
+    String invoiceId, {
+    required int amountMinor,
+    required String method,
+    String? reference,
+  }) async {
+    if (amountMinor <= 0 || invoiceId.trim().isEmpty) {
+      throw ArgumentError('Invoice and positive payment amount are required');
+    }
+    final operationId = _uuid.v4();
+    await _outbox.enqueue(
+      companyId: companyId,
+      entityType: 'sale_payment',
+      entityId: operationId,
+      operation: 'create',
+      idempotencyKey: operationId,
+      payload: {
+        'invoiceId': invoiceId,
+        'amountMinor': amountMinor,
+        'method': method,
+        if (reference != null && reference.trim().isNotEmpty)
+          'reference': reference.trim(),
+      },
+    );
+    final sync = _syncNow;
+    if (sync != null) unawaited(sync().catchError((Object _) {}));
+    return operationId;
+  }
+
+  Future<Map<String, int>> pendingPaymentTotals(String companyId) =>
+      _outbox.pendingPaymentTotals(companyId);
+
+  Future<Map<String, dynamic>> addPayment(
+    String companyId,
+    String invoiceId, {
+    required int amountMinor,
+    required String method,
+    String? reference,
+    String? idempotencyKey,
+  }) => _api.post(
+        '/api/v1/companies/$companyId/sales/$invoiceId/payments',
+        idempotencyKey: idempotencyKey ?? _uuid.v4(),
+        body: {
+          'amount_minor': amountMinor,
+          'method': method,
+          if (reference != null) 'reference': reference,
+        },
+      );
+
+  Future<Map<String, dynamic>> createSale(
+    String companyId, {
+    required String branchId,
+    required String warehouseId,
+    required String invoiceNumber,
+    required String productId,
+    required int quantity,
+    required int unitPriceMinor,
+    required int initialPaymentMinor,
+    required String paymentMethod,
+    String? idempotencyKey,
+  }) => _api.post('/api/v1/companies/$companyId/sales',
+      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
+        'branch_id': branchId,
+        'warehouse_id': warehouseId,
+        'invoice_number': invoiceNumber,
+        'lines': [
+          {
+            'product_id': productId,
+            'quantity': quantity,
+            'unit_price_minor': unitPriceMinor,
+          }
+        ],
+        'initial_payment_minor': initialPaymentMinor,
+        'payment_method': paymentMethod,
+      });
+
+  Future<Map<String, dynamic>> createPurchase(
+    String companyId, {
+    required String branchId,
+    required String warehouseId,
+    required String orderNumber,
+    required String supplierName,
+    required String productId,
+    required int quantity,
+    required int unitCostMinor,
+    String? idempotencyKey,
+  }) => _api.post('/api/v1/companies/$companyId/purchases',
+      idempotencyKey: idempotencyKey ?? _uuid.v4(), body: {
+        'branch_id': branchId,
+        'warehouse_id': warehouseId,
+        'order_number': orderNumber,
+        'supplier_name': supplierName,
+        'lines': [
+          {
+            'product_id': productId,
+            'quantity': quantity,
+            'unit_cost_minor': unitCostMinor,
+          }
+        ],
+      });
+
+  Future<Map<String, dynamic>> receivePurchase(
+    String companyId,
+    String orderId, {
+    required String orderLineId,
+    required int quantity,
+    String? idempotencyKey,
+  }) => _api.post(
+        '/api/v1/companies/$companyId/purchases/$orderId/receipts',
+        idempotencyKey: idempotencyKey ?? _uuid.v4(),
+        body: {
+          'lines': [
+            {'order_line_id': orderLineId, 'quantity': quantity}
+          ],
+        },
+      );
+
+  List<Map<String, dynamic>> _list(Map<String, dynamic> response) {
+    final value = response['items'];
+    if (value is! List) return const [];
+    return value.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+}

@@ -45,13 +45,15 @@ class CashRepository {
         'opening_balance_minor': openingBalanceMinor,
         'created_at': now,
       });
+      final operationId = _uuid.v4();
       await txn.insert('sync_outbox', {
-        'id': _uuid.v4(),
+        'id': operationId,
         'company_id': companyId,
         'entity_type': 'cash_account',
         'entity_id': id.trim(),
         'operation': 'create',
         'payload_json': jsonEncode({
+          'id': id.trim(),
           'branchId': branchId,
           'name': name.trim(),
           'accountType': accountType,
@@ -59,6 +61,10 @@ class CashRepository {
           'openingBalanceMinor': openingBalanceMinor,
         }),
         'created_at': now,
+        'updated_at': now,
+        'attempt_count': 0,
+        'state': 'pending',
+        'idempotency_key': operationId,
       });
     });
   }
@@ -146,13 +152,15 @@ class CashRepository {
         'occurred_at': now,
         'created_at': now,
       });
+      final operationId = _uuid.v4();
       await txn.insert('sync_outbox', {
-        'id': _uuid.v4(),
+        'id': operationId,
         'company_id': companyId,
         'entity_type': 'cash_transaction',
         'entity_id': id.trim(),
         'operation': 'create',
         'payload_json': jsonEncode({
+          'id': id.trim(),
           'branchId': branchId,
           'accountId': accountId,
           'direction': direction,
@@ -164,6 +172,10 @@ class CashRepository {
           'occurredAt': now,
         }),
         'created_at': now,
+        'updated_at': now,
+        'attempt_count': 0,
+        'state': 'pending',
+        'idempotency_key': operationId,
       });
     });
   }

@@ -8,11 +8,13 @@ import 'app_database.dart';
 
 class PurchaseOrderLineDraft {
   const PurchaseOrderLineDraft({
+    this.id,
     required this.productId,
     required this.quantity,
     required this.unitCostMinor,
   });
 
+  final String? id;
   final String productId;
   final int quantity;
   final int unitCostMinor;
@@ -72,6 +74,18 @@ class PurchaseOrdersRepository {
       if (validContext.isEmpty) {
         throw StateError('Supplier, branch, and warehouse must belong to the same active company.');
       }
+      final supplierRows = await txn.query(
+        'suppliers',
+        columns: ['name'],
+        where: 'id = ? AND company_id = ? AND is_active = 1',
+        whereArgs: [supplierId, companyId],
+        limit: 1,
+      );
+      if (supplierRows.isEmpty) {
+        throw StateError('Supplier name is unavailable for purchase synchronization.');
+      }
+      final supplierName = supplierRows.first['name'] as String;
+      final persistedLines = <Map<String, dynamic>>[];
 
       for (final line in lines) {
         final product = await txn.query(
@@ -102,13 +116,20 @@ class PurchaseOrdersRepository {
       });
 
       for (final line in lines) {
+        final lineId = line.id?.trim().isNotEmpty == true ? line.id!.trim() : _uuid.v4();
         await txn.insert('purchase_order_lines', {
-          'id': _uuid.v4(),
+          'id': lineId,
           'purchase_order_id': id.trim(),
           'product_id': line.productId.trim(),
           'quantity_ordered': line.quantity,
           'quantity_received': 0,
           'unit_cost_minor': line.unitCostMinor,
+        });
+        persistedLines.add({
+          'id': lineId,
+          'productId': line.productId.trim(),
+          'quantity': line.quantity,
+          'unitCostMinor': line.unitCostMinor,
         });
       }
 
@@ -120,21 +141,35 @@ class PurchaseOrdersRepository {
         createdBy: createdBy,
         now: now,
       );
-      await _enqueue(txn, companyId, id.trim(), 'create', now);
+      await _enqueue(
+        txn,
+        companyId,
+        id.trim(),
+        'create',
+        now,
+        payload: {
+          'id': id.trim(),
+          'branchId': branchId,
+          'warehouseId': warehouseId,
+          'orderNumber': orderNumber.trim(),
+          'supplierName': supplierName,
+          'lines': persistedLines,
+        },
+      );
     });
   }
 
   Future<String> receivePurchaseOrder({
     required String companyId,
     required String purchaseOrderId,
-    required Map<String, int> receivedNowByProduct,
+    required Map<String, int> receivedNowByLine,
     String? note,
     String? receivedBy,
   }) async {
     if (companyId.trim().isEmpty ||
         purchaseOrderId.trim().isEmpty ||
-        receivedNowByProduct.isEmpty ||
-        receivedNowByProduct.values.any((quantity) => quantity <= 0)) {
+        receivedNowByLine.isEmpty ||
+        receivedNowByLine.values.any((quantity) => quantity <= 0)) {
       throw ArgumentError('Company, order, and positive received quantities are required.');
     }
 
@@ -160,14 +195,15 @@ class PurchaseOrdersRepository {
         where: 'purchase_order_id = ?',
         whereArgs: [purchaseOrderId],
       );
-      final linesByProduct = {
-        for (final line in lines) line['product_id'] as String: line,
+      final linesById = {
+        for (final line in lines) line['id'] as String: line,
       };
 
-      for (final entry in receivedNowByProduct.entries) {
-        final line = linesByProduct[entry.key];
+      final receiptLines = <Map<String, dynamic>>[];
+      for (final entry in receivedNowByLine.entries) {
+        final line = linesById[entry.key];
         if (line == null) {
-          throw StateError('Received product is not part of this purchase order.');
+          throw StateError('Received order line is not part of this purchase order.');
         }
         final nextReceived =
             (line['quantity_received'] as int) + entry.value;
@@ -191,27 +227,32 @@ class PurchaseOrdersRepository {
           'company_id': companyId,
           'branch_id': order['branch_id'],
           'warehouse_id': order['warehouse_id'],
-          'product_id': entry.key,
+          'product_id': line['product_id'],
           'quantity_delta': entry.value,
           'movement_type': 'purchase_receipt',
           'reference_id': purchaseOrderId,
           'occurred_at': now,
           'created_by': _clean(receivedBy),
         });
-        await txn.insert('sync_outbox', {
-          'id': _uuid.v4(),
-          'company_id': companyId,
-          'entity_type': 'stock_movement',
-          'entity_id': movementId,
-          'operation': 'create',
-          'payload_json': jsonEncode({
-            'purchaseOrderId': purchaseOrderId,
-            'productId': entry.key,
-            'quantity': entry.value,
-          }),
-          'created_at': now,
+        receiptLines.add({
+          'orderLineId': entry.key,
+          'quantity': entry.value,
         });
       }
+
+      await _enqueue(
+        txn,
+        companyId,
+        purchaseOrderId,
+        'create',
+        now,
+        entityType: 'purchase_receipt',
+        payload: {
+          'purchaseOrderId': purchaseOrderId,
+          'reference': _clean(note),
+          'lines': receiptLines,
+        },
+      );
 
       final refreshed = await txn.query(
         'purchase_order_lines',
@@ -247,7 +288,6 @@ class PurchaseOrdersRepository {
           now: now,
         );
       }
-      await _enqueue(txn, companyId, purchaseOrderId, 'update', now);
     });
     return resultingStatus;
   }
@@ -314,15 +354,17 @@ class PurchaseOrdersRepository {
     String companyId,
     String orderId,
     String operation,
-    String now,
-  ) async {
+    String now, {
+    String entityType = 'purchase_order_create',
+    required Map<String, dynamic> payload,
+  }) async {
     await txn.insert('sync_outbox', {
       'id': _uuid.v4(),
       'company_id': companyId,
-      'entity_type': 'purchase_order',
+      'entity_type': entityType,
       'entity_id': orderId,
       'operation': operation,
-      'payload_json': jsonEncode({'purchaseOrderId': orderId}),
+      'payload_json': jsonEncode(payload),
       'created_at': now,
     });
   }

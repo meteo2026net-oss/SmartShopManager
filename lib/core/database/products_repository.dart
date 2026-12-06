@@ -38,6 +38,10 @@ class ProductsRepository {
         'entity_id': product.id.trim(), 'operation': 'create',
         'payload_json': jsonEncode({'id': product.id.trim(), 'sku': product.sku.trim(), 'name': product.name.trim(), 'barcode': _clean(product.barcode), 'unitPriceMinor': product.unitPriceMinor, 'costPriceMinor': product.costPriceMinor, 'trackSerial': product.trackSerial}),
         'created_at': now,
+        'updated_at': now,
+        'attempt_count': 0,
+        'state': 'pending',
+        'idempotency_key': _uuid.v4(),
       });
     });
   }

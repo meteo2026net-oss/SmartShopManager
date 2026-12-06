@@ -128,7 +128,27 @@ class StockTransferRepository {
         createdBy: createdBy,
         now: now,
       );
-      await _enqueue(txn, companyId, id, 'create', now);
+      await _enqueue(
+        txn,
+        companyId,
+        id,
+        'create',
+        now,
+        payload: {
+          'id': id,
+          'sourceBranchId': sourceBranchId,
+          'destinationBranchId': destinationBranchId,
+          'sourceWarehouseId': sourceWarehouseId,
+          'destinationWarehouseId': destinationWarehouseId,
+          'notes': notes?.trim(),
+          'lines': quantities.entries
+              .map((entry) => {
+                    'productId': entry.key,
+                    'quantity': entry.value,
+                  },)
+              .toList(growable: false),
+        },
+      );
     });
     return id;
   }
@@ -208,7 +228,18 @@ class StockTransferRepository {
         createdBy: changedBy,
         now: now,
       );
-      await _enqueue(txn, companyId, transferId, 'update', now);
+      await _enqueue(
+        txn,
+        companyId,
+        transferId,
+        'status',
+        now,
+        payload: {
+          'transferId': transferId,
+          'status': _apiStatus(nextStatus),
+          'note': note,
+        },
+      );
     });
   }
 
@@ -309,7 +340,23 @@ class StockTransferRepository {
           now: now,
         );
       }
-      await _enqueue(txn, companyId, transferId, 'update', now);
+      await _enqueue(
+        txn,
+        companyId,
+        transferId,
+        'receive',
+        now,
+        payload: {
+          'transferId': transferId,
+          'note': note,
+          'lines': receivedNowByProduct.entries
+              .map((entry) => {
+                    'productId': entry.key,
+                    'quantity': entry.value,
+                  },)
+              .toList(growable: false),
+        },
+      );
     });
     return resultingStatus;
   }
@@ -334,21 +381,43 @@ class StockTransferRepository {
     });
   }
 
+  String _apiStatus(StockTransferStatus status) {
+    switch (status) {
+      case StockTransferStatus.pendingApproval:
+        return 'pending_approval';
+      case StockTransferStatus.partiallyReceived:
+        return 'partially_received';
+      case StockTransferStatus.received:
+        return 'received';
+      case StockTransferStatus.draft:
+      case StockTransferStatus.approved:
+      case StockTransferStatus.dispatched:
+      case StockTransferStatus.cancelled:
+        return status.name;
+    }
+  }
+
   Future<void> _enqueue(
     DatabaseExecutor txn,
     String companyId,
     String transferId,
     String operation,
-    String now,
-  ) async {
+    String now, {
+    required Map<String, dynamic> payload,
+  }) async {
+    final operationId = _uuid.v4();
     await txn.insert('sync_outbox', {
-      'id': _uuid.v4(),
+      'id': operationId,
       'company_id': companyId,
       'entity_type': 'stock_transfer',
       'entity_id': transferId,
       'operation': operation,
-      'payload_json': jsonEncode({'transferId': transferId}),
+      'payload_json': jsonEncode(payload),
       'created_at': now,
+      'updated_at': now,
+      'attempt_count': 0,
+      'state': 'pending',
+      'idempotency_key': operationId,
     });
   }
 }

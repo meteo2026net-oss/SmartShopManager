@@ -14,6 +14,7 @@ import 'features/repairs/repairs_screen.dart';
 import 'features/branches/branches_screen.dart';
 import 'features/reports/reports_screen.dart';
 import 'features/finance/cash_screen.dart';
+import 'features/auth/remote_auth_gate.dart';
 
 
 void main() {
@@ -39,8 +40,21 @@ class SmartShopManagerApp extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF176B5B)),
       scaffoldBackgroundColor: const Color(0xFFF5F7F6),
     ),
-    home: const _BootstrapScreen(),
+    home: const _AppEntryScreen(),
   );
+}
+
+class _AppEntryScreen extends StatelessWidget {
+  const _AppEntryScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+    if (apiBaseUrl.isNotEmpty) {
+      return const RemoteAuthGate(apiBaseUrl: apiBaseUrl);
+    }
+    return const _BootstrapScreen();
+  }
 }
 
 class _BootstrapScreen extends StatefulWidget {

@@ -1,0 +1,89 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**"]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Compile Python modules
+        run: python -m compileall -q app
+      - name: Run backend tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend
+          DATABASE_URL: sqlite:///./ci_test.db
+          JWT_SECRET_KEY: ci-only-test-secret-not-for-production-000000000000000000
+        run: pytest -q
+
+  postgres-migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: smartshop_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d smartshop_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/smartshop_test
+      JWT_SECRET_KEY: ci-only-test-secret-not-for-production-000000000000000000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Apply ordered PostgreSQL migrations
+        run: python -m app.migrate
+      - name: Verify migration ledger and required tables
+        run: |
+          python - <<'PY'
+          from sqlalchemy import inspect, text
+          from app.database import engine
+          with engine.connect() as connection:
+              versions = connection.execute(text("SELECT version FROM schema_migrations ORDER BY version")).scalars().all()
+              required = {"ledger_accounts", "journal_entries", "journal_entry_lines", "cash_accounts", "cash_transactions", "api_idempotency_records"}
+              tables = set(inspect(engine).get_table_names())
+              assert "0006_api_idempotency" in versions, versions
+              assert required.issubset(tables), required - tables
+              print("Applied migrations:", versions)
+              print("Verified accounting, cash, and idempotency tables")
+          PY
