@@ -366,7 +366,7 @@ def test_bank_reconciliation_rejects_cash_accounts_and_foreign_ledger_accounts()
     base = f"/api/v1/companies/{company_id}"
     cash = client.post(f"{base}/cash/accounts", headers=headers, json={
         "branch_id": branch_id, "name": "Till for reconciliation test", "account_type": "cash",
-        "currency_code": "GBP", "opening_balance_minor": 0,
+        "currency_code": "GBP", "opening_balance_minor": 500,
     })
     movement = client.post(f"{base}/cash/transactions", headers=headers, json={
         "account_id": cash.json()["id"], "direction": "out", "category": "test expense",
