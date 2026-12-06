@@ -244,8 +244,7 @@ class _ApiRepairScreenState extends State<ApiRepairScreen> {
                       ListTile(
                         leading: const Icon(Icons.build_circle_outlined),
                         title: Text(repair['ticket_number'].toString()),
-                        subtitle: Text('${repair['device_type']} • ${repair['brand'] ?? ''} ${repair['model'] ?? ''}
-${customers[repair['customer_id']?.toString()] ?? 'بدون عميل'} • ${warehouses[repair['warehouse_id'].toString()] ?? 'مستودع'} • ${_status(status)}'),
+                        subtitle: Text('${repair['device_type']} • ${repair['brand'] ?? ''} ${repair['model'] ?? ''}\n${customers[repair['customer_id']?.toString()] ?? 'بدون عميل'} • ${warehouses[repair['warehouse_id'].toString()] ?? 'مستودع'} • ${_status(status)}'),
                         isThreeLine: true,
                         trailing: next == null ? const Icon(Icons.verified_outlined, color: Colors.green) : TextButton(onPressed: () => _advance(repair), child: Text(next)),
                       ),
