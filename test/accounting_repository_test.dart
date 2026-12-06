@@ -69,4 +69,41 @@ void main() {
     expect(result['total_debit_minor'], result['total_credit_minor']);
     api.close();
   });
+
+  test('AccountingRepository sends journal reversal reason and entry number', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/accounting/journal/entry-9/reverse',
+      );
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['reversal_entry_number'], 'JE-REV-10');
+      expect(body['reason'], 'Correcting duplicate posting');
+      return http.Response(
+        jsonEncode({
+          'id': 'entry-10',
+          'entry_number': 'JE-REV-10',
+          'reversal_of_id': 'entry-9',
+          'status': 'posted',
+          'total_debit_minor': 800,
+          'total_credit_minor': 800,
+        }),
+        201,
+      );
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = AccountingRepository(api);
+
+    final result = await repository.reverseJournalEntry(
+      'company-1',
+      entryId: 'entry-9',
+      reversalEntryNumber: ' JE-REV-10 ',
+      reason: ' Correcting duplicate posting ',
+    );
+
+    expect(result['reversal_of_id'], 'entry-9');
+    expect(result['total_debit_minor'], result['total_credit_minor']);
+    api.close();
+  });
 }
