@@ -35,7 +35,7 @@ void main() {
         'account_type': 'cash',
         'currency_code': 'GBP',
         'opening_balance_minor': 0,
-      });
+      },);
       return http.Response(jsonEncode({'id': 'remote-account-1'}), 201);
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
@@ -66,7 +66,7 @@ void main() {
         'currency_code': 'GBP',
         'reference': 'INV-1',
         'notes': null,
-      });
+      },);
       return http.Response(jsonEncode({'id': 'remote-tx-1'}), 201);
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
