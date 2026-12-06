@@ -60,7 +60,11 @@ void main() {
       }), 200);
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
-    final repository = RemoteReportsRepository(api);
+    final repository = RemoteReportsRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {},
+      cacheReader: (key) async => null,
+    );
     final summary = await repository.summary('company-1');
     expect(summary['sales_due_minor'], 3000);
     expect(summary['expenses_total_minor'], 2500);
@@ -73,7 +77,11 @@ void main() {
       return http.Response(jsonEncode({'sales_count': 1}), 200);
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
-    final repository = RemoteReportsRepository(api);
+    final repository = RemoteReportsRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {},
+      cacheReader: (key) async => null,
+    );
     final summary = await repository.summary('company-1', branchId: 'branch-1');
     expect(summary['sales_count'], 1);
     api.close();
