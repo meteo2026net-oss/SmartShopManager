@@ -245,3 +245,82 @@ def test_stock_ledger_rejects_cross_company_product_and_warehouse(client):
         "movement_type": "receipt",
     })
     assert response.status_code == 422
+
+
+def test_cash_receipt_invoice_balance_and_cash_account_ledger(client):
+    headers, company_id = create_workspace(client, "cash-ledger@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    customer = client.post("/api/v1/contacts", headers=scoped, json={
+        "contact_type": "customer", "name": "Cash Customer"
+    })
+    product = client.post("/api/v1/products", headers=scoped, json={
+        "sku": "CASH-PHONE", "name": "Cash phone", "unit_price_minor": 5000
+    })
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json={
+        "code": "CASH-STOCK", "name": "Cash stock"
+    })
+    receipt = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 2000,
+        "movement_type": "receipt",
+        "idempotency_key": "cash-stock-opening",
+    })
+    assert customer.status_code == 201
+    assert receipt.status_code == 201
+    invoice = client.post("/api/v1/sales", headers=scoped, json={
+        "invoice_number": "CASH-INV-01",
+        "customer_id": customer.json()["id"],
+        "warehouse_id": warehouse.json()["id"],
+        "lines": [{"product_id": product.json()["id"], "quantity_milli": 2000}],
+    })
+    assert invoice.status_code == 201
+    posted = client.post(f"/api/v1/sales/{invoice.json()['id']}/post", headers=scoped)
+    assert posted.status_code == 200
+    account = client.post("/api/v1/cash-accounts", headers=scoped, json={
+        "code": "TILL-1", "name": "Main till", "currency_code": "GBP"
+    })
+    assert account.status_code == 201
+    payment_payload = {
+        "cash_account_id": account.json()["id"],
+        "direction": "in",
+        "amount_minor": 5000,
+        "payment_method": "cash",
+        "sale_id": invoice.json()["id"],
+        "idempotency_key": "cash-invoice-payment-01",
+    }
+    payment = client.post("/api/v1/cash-transactions", headers=scoped, json=payment_payload)
+    assert payment.status_code == 201
+    repeated = client.post("/api/v1/cash-transactions", headers=scoped, json=payment_payload)
+    assert repeated.status_code == 201
+    assert repeated.json()["id"] == payment.json()["id"]
+    overpayment = client.post("/api/v1/cash-transactions", headers=scoped, json={
+        **payment_payload, "amount_minor": 5001, "idempotency_key": "cash-invoice-payment-02"
+    })
+    assert overpayment.status_code == 409
+    account_balance = client.get("/api/v1/cash-accounts/balances", headers=scoped)
+    assert account_balance.status_code == 200
+    assert account_balance.json()[0]["balance_minor"] == 5000
+    rejected_expense = client.post("/api/v1/cash-transactions", headers=scoped, json={
+        "cash_account_id": account.json()["id"],
+        "direction": "out",
+        "amount_minor": 6000,
+        "payment_method": "cash",
+        "idempotency_key": "cash-overdraw-01",
+    })
+    assert rejected_expense.status_code == 409
+    expense = client.post("/api/v1/cash-transactions", headers=scoped, json={
+        "cash_account_id": account.json()["id"],
+        "direction": "out",
+        "amount_minor": 4000,
+        "payment_method": "cash",
+        "idempotency_key": "cash-expense-01",
+    })
+    assert expense.status_code == 201
+    account_balance_after_expense = client.get("/api/v1/cash-accounts/balances", headers=scoped)
+    assert account_balance_after_expense.json()[0]["balance_minor"] == 1000
+    customer_balance = client.get("/api/v1/customer-balances", headers=scoped)
+    assert customer_balance.status_code == 200
+    assert customer_balance.json()[0]["invoiced_minor"] == 10000
+    assert customer_balance.json()[0]["received_minor"] == 5000
+    assert customer_balance.json()[0]["balance_minor"] == 5000

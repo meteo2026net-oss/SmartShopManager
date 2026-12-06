@@ -151,3 +151,40 @@ class StockMovement(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(100))
     notes: Mapped[str | None] = mapped_column(String(1000))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class CashAccount(Base):
+    __tablename__ = "cash_accounts"
+    __table_args__ = (
+        UniqueConstraint("company_id", "code", name="uq_cash_account_company_code"),
+        UniqueConstraint("company_id", "id", name="uq_cash_account_company_id"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    code: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    currency_code: Mapped[str] = mapped_column(String(3), default="USD", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class CashTransaction(Base):
+    __tablename__ = "cash_transactions"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "cash_account_id"], ["cash_accounts.company_id", "cash_accounts.id"]),
+        ForeignKeyConstraint(["company_id", "sale_id"], ["sales.company_id", "sales.id"]),
+        ForeignKeyConstraint(["company_id", "contact_id"], ["contacts.company_id", "contacts.id"]),
+        UniqueConstraint("company_id", "idempotency_key", name="uq_cash_transaction_idempotency"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    cash_account_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    sale_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    contact_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    direction: Mapped[str] = mapped_column(String(8), nullable=False)
+    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    payment_method: Mapped[str] = mapped_column(String(16), nullable=False)
+    reference: Mapped[str | None] = mapped_column(String(100))
+    idempotency_key: Mapped[str | None] = mapped_column(String(100))
+    notes: Mapped[str | None] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

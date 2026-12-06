@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_company_membership
-from app.models import Branch, Company, Contact, Membership, Product, Sale, SaleLine, StockMovement, User, Warehouse
-from app.schemas import BranchCreate, BranchResponse, CompanyResponse, ContactCreate, ContactResponse, LoginRequest, ProductCreate, ProductResponse, SaleCreate, SaleResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
+from app.models import Branch, CashAccount, CashTransaction, Company, Contact, Membership, Product, Sale, SaleLine, StockMovement, User, Warehouse
+from app.schemas import BranchCreate, BranchResponse, CashAccountBalanceResponse, CashAccountCreate, CashAccountResponse, CashTransactionCreate, CashTransactionResponse, CompanyResponse, ContactCreate, ContactResponse, CustomerBalanceResponse, LoginRequest, ProductCreate, ProductResponse, SaleCreate, SaleResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
 from app.security import create_access_token, hash_password, verify_password
 
 app = FastAPI(title="SmartShopManager API", version="0.1.0", docs_url="/docs" if settings.app_env != "production" else None)
@@ -400,4 +400,199 @@ def list_stock_balances(warehouse_id: str | None = None, scope: tuple[User, str,
     return [
         StockBalanceResponse(warehouse_id=row.warehouse_id, product_id=row.product_id, quantity_milli=row.quantity_milli)
         for row in rows
+    ]
+
+
+@app.post(settings.api_v1_prefix + "/cash-accounts", response_model=CashAccountResponse, status_code=201)
+def create_cash_account(payload: CashAccountCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "cashier"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    company = db.query(Company).filter_by(id=company_id).first()
+    currency = payload.currency_code.upper()
+    if company is None or currency != company.base_currency:
+        raise HTTPException(status_code=422, detail="Cash account currency must match the company's base currency")
+    account = CashAccount(company_id=company_id, code=payload.code.strip().upper(), name=payload.name.strip(), currency_code=currency)
+    db.add(account)
+    try:
+        db.commit()
+        db.refresh(account)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Cash account code already exists in this company") from None
+    return account
+
+
+@app.get(settings.api_v1_prefix + "/cash-accounts", response_model=list[CashAccountResponse])
+def list_cash_accounts(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, _ = scope
+    return db.query(CashAccount).filter_by(company_id=company_id, is_active=True).order_by(CashAccount.name).all()
+
+
+@app.get(settings.api_v1_prefix + "/cash-accounts/balances", response_model=list[CashAccountBalanceResponse])
+def list_cash_account_balances(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    from sqlalchemy import case, func
+    _, company_id, _ = scope
+    rows = db.query(
+        CashAccount.id.label("cash_account_id"),
+        CashAccount.currency_code,
+        func.coalesce(func.sum(case(
+            (CashTransaction.direction == "in", CashTransaction.amount_minor),
+            else_=-CashTransaction.amount_minor,
+        )), 0).label("balance_minor"),
+    ).outerjoin(
+        CashTransaction,
+        (CashTransaction.company_id == CashAccount.company_id)
+        & (CashTransaction.cash_account_id == CashAccount.id),
+    ).filter(CashAccount.company_id == company_id, CashAccount.is_active.is_(True)).group_by(
+        CashAccount.id, CashAccount.currency_code
+    ).order_by(CashAccount.id).all()
+    return [
+        CashAccountBalanceResponse(
+            cash_account_id=row.cash_account_id,
+            currency_code=row.currency_code,
+            balance_minor=row.balance_minor,
+        )
+        for row in rows
+    ]
+
+
+@app.post(settings.api_v1_prefix + "/cash-transactions", response_model=CashTransactionResponse, status_code=201)
+def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "cashier", "sales"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    if payload.sale_id and payload.direction != "in":
+        raise HTTPException(status_code=422, detail="A sale can only be linked to an incoming customer receipt")
+
+    if payload.idempotency_key:
+        existing = db.query(CashTransaction).filter_by(
+            company_id=company_id, idempotency_key=payload.idempotency_key
+        ).first()
+        if existing:
+            same = (
+                existing.cash_account_id == payload.cash_account_id
+                and existing.sale_id == payload.sale_id
+                and (payload.contact_id is None or existing.contact_id == payload.contact_id)
+                and existing.direction == payload.direction
+                and existing.amount_minor == payload.amount_minor
+                and existing.payment_method == payload.payment_method
+                and existing.reference == payload.reference
+            )
+            if not same:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used for a different cash transaction")
+            return existing
+
+    account = db.query(CashAccount).filter_by(
+        id=payload.cash_account_id, company_id=company_id, is_active=True
+    ).with_for_update().first()
+    if account is None:
+        raise HTTPException(status_code=422, detail="Cash account is unavailable in this company")
+
+    contact_id = payload.contact_id
+    if contact_id:
+        contact = db.query(Contact).filter_by(
+            id=contact_id, company_id=company_id, is_active=True
+        ).first()
+        if contact is None:
+            raise HTTPException(status_code=422, detail="Contact is unavailable in this company")
+
+    if payload.sale_id:
+        sale = db.query(Sale).filter_by(
+            id=payload.sale_id, company_id=company_id
+        ).with_for_update().first()
+        if sale is None or sale.status != "posted":
+            raise HTTPException(status_code=422, detail="Only posted invoices can receive payments")
+        if sale.customer_id is None:
+            raise HTTPException(status_code=422, detail="Assign a customer to the invoice before recording a receipt")
+        if contact_id and contact_id != sale.customer_id:
+            raise HTTPException(status_code=422, detail="Receipt customer does not match the invoice customer")
+        contact_id = sale.customer_id
+        from sqlalchemy import func
+        received = db.query(func.coalesce(func.sum(CashTransaction.amount_minor), 0)).filter_by(
+            company_id=company_id, sale_id=sale.id, direction="in"
+        ).scalar() or 0
+        due = sale.total_minor - int(received)
+        if payload.amount_minor > due:
+            raise HTTPException(status_code=409, detail=f"Receipt exceeds invoice balance of {due} minor units")
+
+    if payload.direction == "out":
+        from sqlalchemy import case, func
+        current_balance = db.query(func.coalesce(func.sum(case(
+            (CashTransaction.direction == "in", CashTransaction.amount_minor),
+            else_=-CashTransaction.amount_minor,
+        )), 0)).filter_by(company_id=company_id, cash_account_id=account.id).scalar() or 0
+        if int(current_balance) < payload.amount_minor:
+            raise HTTPException(status_code=409, detail=f"Insufficient cash balance: available {int(current_balance)} minor units")
+
+    transaction = CashTransaction(
+        company_id=company_id,
+        cash_account_id=account.id,
+        sale_id=payload.sale_id,
+        contact_id=contact_id,
+        direction=payload.direction,
+        amount_minor=payload.amount_minor,
+        payment_method=payload.payment_method,
+        reference=payload.reference,
+        idempotency_key=payload.idempotency_key,
+        notes=payload.notes,
+    )
+    db.add(transaction)
+    try:
+        db.commit()
+        db.refresh(transaction)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Duplicate or conflicting cash transaction") from None
+    return transaction
+
+
+@app.get(settings.api_v1_prefix + "/cash-transactions", response_model=list[CashTransactionResponse])
+def list_cash_transactions(
+    cash_account_id: str | None = None,
+    sale_id: str | None = None,
+    limit: int = 100,
+    scope: tuple[User, str, str] = Depends(require_company_membership),
+    db: Session = Depends(get_db),
+):
+    _, company_id, _ = scope
+    query = db.query(CashTransaction).filter(CashTransaction.company_id == company_id)
+    if cash_account_id:
+        query = query.filter(CashTransaction.cash_account_id == cash_account_id)
+    if sale_id:
+        query = query.filter(CashTransaction.sale_id == sale_id)
+    return query.order_by(CashTransaction.created_at.desc()).limit(max(1, min(limit, 200))).all()
+
+
+@app.get(settings.api_v1_prefix + "/customer-balances", response_model=list[CustomerBalanceResponse])
+def list_customer_balances(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    from sqlalchemy import func
+    _, company_id, _ = scope
+    customers = db.query(Contact).filter(
+        Contact.company_id == company_id,
+        Contact.is_active.is_(True),
+        Contact.contact_type.in_(["customer", "both"]),
+    ).order_by(Contact.name).all()
+    invoiced = dict(
+        db.query(Sale.customer_id, func.coalesce(func.sum(Sale.total_minor), 0))
+        .filter(Sale.company_id == company_id, Sale.status == "posted", Sale.customer_id.is_not(None))
+        .group_by(Sale.customer_id).all()
+    )
+    received = dict(
+        db.query(CashTransaction.contact_id, func.coalesce(func.sum(CashTransaction.amount_minor), 0))
+        .filter(
+            CashTransaction.company_id == company_id,
+            CashTransaction.direction == "in",
+            CashTransaction.contact_id.is_not(None),
+        ).group_by(CashTransaction.contact_id).all()
+    )
+    return [
+        CustomerBalanceResponse(
+            contact_id=customer.id,
+            customer_name=customer.name,
+            invoiced_minor=int(invoiced.get(customer.id, 0)),
+            received_minor=int(received.get(customer.id, 0)),
+            balance_minor=int(invoiced.get(customer.id, 0)) - int(received.get(customer.id, 0)),
+        )
+        for customer in customers
     ]

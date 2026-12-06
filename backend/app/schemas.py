@@ -190,3 +190,61 @@ class StockBalanceResponse(BaseModel):
     warehouse_id: str
     product_id: str
     quantity_milli: int
+
+
+class CashAccountCreate(BaseModel):
+    code: str = Field(min_length=2, max_length=32)
+    name: str = Field(min_length=2, max_length=160)
+    currency_code: str = Field(default="USD", min_length=3, max_length=3)
+
+
+class CashAccountResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    code: str
+    name: str
+    currency_code: str
+    is_active: bool
+
+
+class CashTransactionCreate(BaseModel):
+    cash_account_id: str = Field(min_length=1, max_length=36)
+    direction: Literal["in", "out"]
+    amount_minor: int = Field(gt=0, le=1000000000000)
+    payment_method: Literal["cash", "card", "bank", "other"] = "cash"
+    sale_id: str | None = Field(default=None, max_length=36)
+    contact_id: str | None = Field(default=None, max_length=36)
+    reference: str | None = Field(default=None, max_length=100)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class CashTransactionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    cash_account_id: str
+    sale_id: str | None
+    contact_id: str | None
+    direction: str
+    amount_minor: int
+    payment_method: str
+    reference: str | None
+    idempotency_key: str | None
+    notes: str | None
+    created_at: datetime
+
+
+class CashAccountBalanceResponse(BaseModel):
+    cash_account_id: str
+    currency_code: str
+    balance_minor: int
+
+
+class CustomerBalanceResponse(BaseModel):
+    contact_id: str
+    customer_name: str
+    invoiced_minor: int
+    received_minor: int
+    balance_minor: int
