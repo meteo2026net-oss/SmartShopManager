@@ -1,0 +1,89 @@
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def create_workspace():
+    response = client.post("/api/v1/auth/register", json={
+        "display_name": "Ledger Owner",
+        "email": f"{uuid4()}@example.com",
+        "password": "safe-test-password-2026",
+        "company_name": "Ledger Shop",
+        "base_currency": "GBP",
+    })
+    assert response.status_code == 201, response.text
+    headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+    company_id = client.get("/api/v1/companies", headers=headers).json()[0]["id"]
+    return headers, company_id
+
+
+def create_account(headers, company_id, code, account_type):
+    response = client.post(f"/api/v1/companies/{company_id}/accounting/accounts", headers=headers, json={
+        "code": code, "name": f"Account {code}", "account_type": account_type,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def test_double_entry_posting_and_trial_balance():
+    headers, company_id = create_workspace()
+    cash = create_account(headers, company_id, "1000", "asset")
+    sales = create_account(headers, company_id, "4000", "revenue")
+    posted = client.post(f"/api/v1/companies/{company_id}/accounting/journal", headers=headers, json={
+        "entry_number": "JE-0001",
+        "description": "Record a cash sale",
+        "reference": "POS-0001",
+        "lines": [
+            {"account_id": cash, "debit_minor": 2500, "credit_minor": 0},
+            {"account_id": sales, "debit_minor": 0, "credit_minor": 2500},
+        ],
+    })
+    assert posted.status_code == 201, posted.text
+    assert posted.json()["total_debit_minor"] == posted.json()["total_credit_minor"] == 2500
+
+    trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
+    assert trial.status_code == 200, trial.text
+    assert trial.json()["is_balanced"] is True
+    assert trial.json()["total_debit_minor"] == 2500
+    assert trial.json()["total_credit_minor"] == 2500
+    assert len(trial.json()["accounts"]) == 2
+
+    listing = client.get(f"/api/v1/companies/{company_id}/accounting/journal", headers=headers)
+    assert listing.status_code == 200
+    assert listing.json()[0]["entry_number"] == "JE-0001"
+
+
+def test_journal_rejects_unbalanced_and_cross_company_accounts():
+    headers, company_id = create_workspace()
+    cash = create_account(headers, company_id, "1000", "asset")
+    unbalanced = client.post(f"/api/v1/companies/{company_id}/accounting/journal", headers=headers, json={
+        "entry_number": "JE-BAD",
+        "description": "Unbalanced entry",
+        "lines": [
+            {"account_id": cash, "debit_minor": 1000, "credit_minor": 0},
+            {"account_id": cash, "debit_minor": 0, "credit_minor": 900},
+        ],
+    })
+    assert unbalanced.status_code == 422
+
+    other_headers, other_company = create_workspace()
+    foreign = client.post(f"/api/v1/companies/{other_company}/accounting/journal", headers=headers, json={
+        "entry_number": "JE-FOREIGN",
+        "description": "Foreign account",
+        "lines": [
+            {"account_id": cash, "debit_minor": 1000, "credit_minor": 0},
+            {"account_id": cash, "debit_minor": 0, "credit_minor": 1000},
+        ],
+    })
+    assert foreign.status_code == 422
+
+
+def test_accounting_reads_are_tenant_scoped():
+    headers, company_id = create_workspace()
+    other_headers, other_company = create_workspace()
+    hidden = client.get(f"/api/v1/companies/{other_company}/accounting/accounts", headers=headers)
+    assert hidden.status_code == 404
