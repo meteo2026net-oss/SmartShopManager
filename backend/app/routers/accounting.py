@@ -114,11 +114,19 @@ def list_journal_entries(company_id: uuid.UUID, user: User = Depends(get_current
     require_company_membership(company_id, user, db)
     rows = db.scalars(
         select(JournalEntry).where(JournalEntry.company_id == company_id)
-        .order_by(JournalEntry.posted_at.desc()).limit(250)
+        .order_by(JournalEntry.posted_at.desc(), JournalEntry.id.desc()).limit(250)
     ).all()
+    reversed_ids = set(db.scalars(
+        select(JournalEntry.reversal_of_id).where(
+            JournalEntry.company_id == company_id,
+            JournalEntry.reversal_of_id.is_not(None),
+        )
+    ).all())
     return [{
         "id": str(row.id), "entry_number": row.entry_number, "description": row.description,
         "reference": row.reference, "status": row.status,
+        "reversal_of_id": str(row.reversal_of_id) if row.reversal_of_id else None,
+        "is_reversed": row.id in reversed_ids,
         "total_debit_minor": row.total_debit_minor, "total_credit_minor": row.total_credit_minor,
         "posted_at": row.posted_at.isoformat(),
     } for row in rows]
