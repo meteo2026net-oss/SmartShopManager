@@ -7,6 +7,44 @@ import 'package:smart_shop_manager/core/network/api_client.dart';
 import 'package:smart_shop_manager/features/finance/finance_repository.dart';
 
 void main() {
+  test('FinanceRepository caches cash accounts and serves them offline', () async {
+    final mock = MockClient((request) async {
+      expect(request.url.path, '/api/v1/companies/company-1/cash/accounts');
+      return http.Response(jsonEncode({'items': [
+        {'id': 'cash-account-1', 'name': 'Main till'}
+      ]}), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    String? savedKey;
+    Object? savedPayload;
+    final repository = FinanceRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        expect(companyId, 'company-1');
+        savedKey = key;
+        savedPayload = payload;
+      },
+      cacheReader: (key) async => key == savedKey ? savedPayload : null,
+    );
+
+    final live = await repository.accounts('company-1');
+    expect(live.single['id'], 'cash-account-1');
+    expect(savedPayload, isA<List<Map<String, dynamic>>>());
+    api.close();
+
+    final offlineApi = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => throw Exception('offline')),
+    );
+    final offlineRepository = FinanceRepository(
+      offlineApi,
+      cacheReader: (key) async => key == savedKey ? savedPayload : null,
+    );
+    final cached = await offlineRepository.accounts('company-1');
+    expect(cached.single['name'], 'Main till');
+    offlineApi.close();
+  });
+
   test('FinanceRepository forwards idempotency key for cash transactions', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'POST');
