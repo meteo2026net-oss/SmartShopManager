@@ -5,7 +5,7 @@ class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
-  static const int schemaVersion = 5;
+  static const int schemaVersion = 6;
   Database? _database;
 
   Future<Database> get database async {
@@ -27,6 +27,7 @@ class AppDatabase {
         if (oldVersion < 3) await _createContactSchema(db);
         if (oldVersion < 4) await _createPurchaseSchema(db);
         if (oldVersion < 5) await _createFinanceSchema(db);
+        if (oldVersion < 6) await _upgradeSyncOutbox(db);
       },
     );
     _database = db;
@@ -200,6 +201,15 @@ class AppDatabase {
       await db.execute(statement);
     }
   }
+  Future<void> _upgradeSyncOutbox(DatabaseExecutor db) async {
+    await db.execute("ALTER TABLE sync_outbox ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'");
+    await db.execute('ALTER TABLE sync_outbox ADD COLUMN idempotency_key TEXT');
+    await db.execute('ALTER TABLE sync_outbox ADD COLUMN next_attempt_at TEXT');
+    await db.execute('ALTER TABLE sync_outbox ADD COLUMN updated_at TEXT');
+    await db.execute('CREATE UNIQUE INDEX idx_sync_outbox_idempotency ON sync_outbox(idempotency_key)');
+    await db.execute('CREATE INDEX idx_sync_outbox_state_retry ON sync_outbox(state, next_attempt_at, created_at)');
+  }
+
   Future<void> _createSchema(Database db) async {
     final statements = <String>[
       '''CREATE TABLE companies (
@@ -314,7 +324,11 @@ class AppDatabase {
         created_at TEXT NOT NULL,
         attempt_count INTEGER NOT NULL DEFAULT 0,
         last_error TEXT,
-        synced_at TEXT
+        synced_at TEXT,
+        state TEXT NOT NULL DEFAULT 'pending',
+        idempotency_key TEXT UNIQUE,
+        next_attempt_at TEXT,
+        updated_at TEXT
       )''',
       '''CREATE TABLE file_attachments (
         id TEXT PRIMARY KEY,
@@ -336,6 +350,7 @@ class AppDatabase {
       'CREATE INDEX idx_sales_branch_date ON sales(branch_id, created_at)',
       'CREATE INDEX idx_repairs_branch_status ON repair_orders(intake_branch_id, status)',
       'CREATE INDEX idx_sync_outbox_created ON sync_outbox(created_at)',
+      'CREATE INDEX idx_sync_outbox_state_retry ON sync_outbox(state, next_attempt_at, created_at)',
       'CREATE INDEX idx_attachments_entity ON file_attachments(entity_type, entity_id)',
     ];
     await db.transaction((txn) async {
