@@ -85,10 +85,8 @@ void main() {
     expect(await session.readAccessToken(), 'new-token');
     api.close();
   });
-}
 
-
-test('revokeAllSessions calls the API before clearing the local token', () async {
+  test('revokeAllSessions calls the API before clearing the local token', () async {
   final session = MemorySessionStore()..token = 'current-token';
   final mock = MockClient((request) async {
     expect(request.method, 'POST');
@@ -109,7 +107,7 @@ test('revokeAllSessions calls the API before clearing the local token', () async
   api.close();
 });
 
-test('revokeAllSessions preserves local session when server rejects request', () async {
+  test('revokeAllSessions preserves local session when server rejects request', () async {
   final session = MemorySessionStore()..token = 'current-token';
   final mock = MockClient((request) async => http.Response(
     jsonEncode({'detail': 'Session expired'}),
@@ -128,7 +126,7 @@ test('revokeAllSessions preserves local session when server rejects request', ()
 });
 
 
-test('changePassword sends current credentials and replaces the stored token', () async {
+  test('changePassword sends current credentials and replaces the stored token', () async {
   final session = MemorySessionStore()..token = 'old-token';
   final mock = MockClient((request) async {
     expect(request.method, 'POST');
@@ -161,3 +159,4 @@ test('changePassword sends current credentials and replaces the stored token', (
   expect(await session.readAccessToken(), 'rotated-token');
   api.close();
 });
+}
