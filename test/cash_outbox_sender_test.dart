@@ -463,6 +463,46 @@ void main() {
     },
   );
 
+  test('sales return sender forwards stable key and maps return lines', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/sales/invoice-1/returns',
+      );
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'return_number': 'RET-1',
+        'reason': 'Unopened item',
+        'refund_method': 'cash',
+        'lines': [
+          {'invoice_line_id': 'line-1', 'quantity': 2},
+        ],
+      });
+      return http.Response(
+        jsonEncode({'id': 'return-1', 'refunded_minor': 2400}),
+        201,
+      );
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final result = await CashOutboxSender(api)(
+      entry(
+        entityType: 'sale_return',
+        payload: {
+          'invoiceId': 'invoice-1',
+          'returnNumber': 'RET-1',
+          'reason': 'Unopened item',
+          'refundMethod': 'cash',
+          'lines': [
+            {'invoiceLineId': 'line-1', 'quantity': 2},
+          ],
+        },
+      ),
+    );
+    expect(result['refunded_minor'], 2400);
+    api.close();
+  });
+
   test('unsupported local entities fail explicitly instead of false sync', () async {
     final api = ApiClient(baseUrl: 'https://api.example.test');
     final sender = CashOutboxSender(api);
