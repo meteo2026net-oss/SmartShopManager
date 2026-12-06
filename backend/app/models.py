@@ -87,12 +87,13 @@ class Contact(Base):
 
 class Sale(Base):
     __tablename__ = "sales"
-    __table_args__ = (UniqueConstraint("company_id", "invoice_number", name="uq_sale_company_invoice"), UniqueConstraint("company_id", "id", name="uq_sale_company_id"))
+    __table_args__ = (UniqueConstraint("company_id", "invoice_number", name="uq_sale_company_invoice"), UniqueConstraint("company_id", "id", name="uq_sale_company_id"), ForeignKeyConstraint(["company_id", "warehouse_id"], ["warehouses.company_id", "warehouses.id"]))
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
     invoice_number: Mapped[str] = mapped_column(String(64), nullable=False)
     customer_id: Mapped[str | None] = mapped_column(String(36))
     branch_id: Mapped[str | None] = mapped_column(String(36))
+    warehouse_id: Mapped[str | None] = mapped_column(String(36), index=True)
     status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False)
     subtotal_minor: Mapped[int] = mapped_column(Integer, nullable=False)
     discount_minor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
