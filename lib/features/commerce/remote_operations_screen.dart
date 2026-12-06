@@ -256,6 +256,93 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     }
   }
 
+  Future<void> _collectPayment(Map<String, dynamic> invoice) async {
+    final total = (invoice['total_minor'] as num? ?? 0).toInt();
+    final paid = (invoice['paid_minor'] as num? ?? 0).toInt();
+    final outstanding = total - paid;
+    if (outstanding <= 0) return;
+    final amount = TextEditingController(text: outstanding.toString());
+    final reference = TextEditingController();
+    var paymentMethod = 'cash';
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => Directionality(
+          textDirection: widgets.TextDirection.rtl,
+          child: AlertDialog(
+            title: Text('تحصيل دفعة للفاتورة ' + invoice['invoice_number'].toString()),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('المتبقي: ' + _money(outstanding)),
+                TextField(
+                  controller: amount,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'المبلغ بأصغر وحدة نقدية'),
+                ),
+                DropdownButtonFormField<String>(
+                  value: paymentMethod,
+                  decoration: const InputDecoration(labelText: 'طريقة الدفع'),
+                  items: const [
+                    DropdownMenuItem(value: 'cash', child: Text('نقداً')),
+                    DropdownMenuItem(value: 'card', child: Text('بطاقة')),
+                    DropdownMenuItem(value: 'bank_transfer', child: Text('تحويل بنكي')),
+                    DropdownMenuItem(value: 'other', child: Text('أخرى')),
+                  ],
+                  onChanged: (value) => setDialogState(() => paymentMethod = value ?? paymentMethod),
+                ),
+                TextField(
+                  controller: reference,
+                  decoration: const InputDecoration(labelText: 'المرجع (اختياري)'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+              FilledButton(
+                onPressed: () {
+                  final parsed = int.tryParse(amount.text.trim());
+                  if (parsed != null && parsed > 0 && parsed <= outstanding) {
+                    Navigator.pop(dialogContext, {
+                      'amount': parsed.toString(),
+                      'method': paymentMethod,
+                      'reference': reference.text.trim(),
+                    });
+                  }
+                },
+                child: const Text('تأكيد التحصيل'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    amount.dispose();
+    reference.dispose();
+    if (result == null || !mounted) return;
+    try {
+      await widget.repository.addPayment(
+        widget.companyId,
+        invoice['id'].toString(),
+        amountMinor: int.parse(result['amount']!),
+        method: result['method']!,
+        reference: result['reference']!.isEmpty ? null : result['reference'],
+      );
+      if (mounted) {
+        _refresh();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم تسجيل الدفعة وتحديث رصيد الفاتورة')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحصيل الدفعة: ' + error.toString())),
+        );
+      }
+    }
+  }
+
   Future<void> _receive(Map<String, dynamic> order) async {
     try {
       final detail = await widget.repository.purchaseDetail(
@@ -342,9 +429,18 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
                 title: Text(row['invoice_number'].toString()),
                 subtitle: Text(
                   (row['customer_name'] ?? 'عميل نقدي').toString() +
-                  ' · ' + row['status'].toString(),
+                  ' · ' + row['status'].toString() +
+                  ' · مدفوع ' + _money(row['paid_minor']) +
+                  ' من ' + _money(row['total_minor']),
                 ),
-                trailing: Text(_money(row['total_minor'])),
+                isThreeLine: true,
+                trailing: row['status'] == 'paid'
+                    ? Text(_money(row['total_minor']))
+                    : IconButton(
+                        tooltip: 'تحصيل دفعة',
+                        onPressed: () => _collectPayment(row),
+                        icon: const Icon(Icons.payments_outlined),
+                      ),
               ),
             ),
         ],
