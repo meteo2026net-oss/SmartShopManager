@@ -298,3 +298,11 @@ class PurchaseReceiveLine(BaseModel):
 class PurchaseReceiveCreate(BaseModel):
     idempotency_key: str = Field(min_length=1, max_length=100)
     lines: list[PurchaseReceiveLine] = Field(min_length=1, max_length=200)
+
+
+class SupplierBalanceResponse(BaseModel):
+    contact_id: str
+    supplier_name: str
+    received_cost_minor: int
+    paid_minor: int
+    balance_minor: int
