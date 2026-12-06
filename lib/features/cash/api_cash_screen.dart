@@ -219,10 +219,12 @@ class _ApiCashScreenState extends State<ApiCashScreen> {
         future: _data,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('تعذر تحميل الحسابات المالية'),
-            TextButton(onPressed: _refresh, child: const Text('إعادة المحاولة')),
-          ]));
+          if (snapshot.hasError) {
+            return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('تعذر تحميل الحسابات المالية'),
+              TextButton(onPressed: _refresh, child: const Text('إعادة المحاولة')),
+            ]));
+          }
           final data = snapshot.data!;
           final accountNames = {for (final a in data.accounts) a['id'].toString(): a['name'].toString()};
           final balances = {for (final b in data.balances) b['cash_account_id'].toString(): b};
