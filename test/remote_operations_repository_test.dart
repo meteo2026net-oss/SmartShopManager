@@ -89,4 +89,52 @@ void main() {
     expect(result['id'], 'branch-2');
     api.close();
   });
+
+  test('RemoteOperationsRepository sends signed stock adjustment', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/stock/adjustments');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['quantity_delta'], -2);
+      expect(body['reason'], 'Damaged goods');
+      return http.Response(jsonEncode({'balance': 5}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+    final result = await repository.adjustStock(
+      'company-1',
+      branchId: 'branch-1',
+      warehouseId: 'warehouse-1',
+      productId: 'product-1',
+      quantityDelta: -2,
+      reason: 'Damaged goods',
+    );
+    expect(result['balance'], 5);
+    api.close();
+  });
+
+  test('RemoteOperationsRepository sends atomic warehouse transfer request', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/companies/company-1/stock/transfers');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['source_warehouse_id'], 'warehouse-1');
+      expect(body['destination_warehouse_id'], 'warehouse-2');
+      expect(body['quantity'], 4);
+      return http.Response(jsonEncode({'quantity': 4}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+    final result = await repository.transferStock(
+      'company-1',
+      branchId: 'branch-1',
+      sourceWarehouseId: 'warehouse-1',
+      destinationWarehouseId: 'warehouse-2',
+      productId: 'product-1',
+      quantity: 4,
+    );
+    expect(result['quantity'], 4);
+    api.close();
+  });
+
 }
