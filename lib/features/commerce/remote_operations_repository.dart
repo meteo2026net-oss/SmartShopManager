@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:smart_shop_manager/core/database/app_database.dart';
+import 'package:sqflite/sqflite.dart';
 
 import 'package:uuid/uuid.dart';
 import 'package:smart_shop_manager/core/database/sync_outbox_repository.dart';
