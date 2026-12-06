@@ -37,6 +37,34 @@ class SalesInvoiceLine(Base):
     quantity: Mapped[int] = mapped_column(BigInteger, nullable=False)
     unit_price_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     line_total_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    unit_cost_minor: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+
+
+class SalesReturn(Base):
+    __tablename__ = "sales_returns"
+    __table_args__ = (UniqueConstraint("company_id", "return_number", name="uq_sales_return_company_number"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    invoice_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("sales_invoices.id", ondelete="RESTRICT"), index=True)
+    return_number: Mapped[str] = mapped_column(String(80), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    total_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    refunded_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    refund_method: Mapped[str] = mapped_column(String(24), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class SalesReturnLine(Base):
+    __tablename__ = "sales_return_lines"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    return_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("sales_returns.id", ondelete="RESTRICT"), index=True)
+    invoice_line_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("sales_invoice_lines.id", ondelete="RESTRICT"), index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("products.id"))
+    quantity: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    unit_price_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    unit_cost_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    line_total_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
 class InvoicePayment(Base):
