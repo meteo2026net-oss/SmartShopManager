@@ -519,3 +519,121 @@ def test_repair_completion_rejects_insufficient_parts_stock(client):
     listed = client.get("/api/v1/repairs", headers=scoped).json()
     saved = next(item for item in listed if item["id"] == repair.json()["id"])
     assert saved["status"] == "in_progress"
+
+
+def test_sales_return_restores_stock_and_refunds_cash_atomically(client):
+    headers, company_id = create_workspace(client, "returns-ledger@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    customer = client.post("/api/v1/contacts", headers=scoped, json={
+        "contact_type": "customer", "name": "Return Customer"
+    })
+    product = client.post("/api/v1/products", headers=scoped, json={
+        "sku": "RETURN-PHONE", "name": "Return phone", "unit_price_minor": 5000
+    })
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json={
+        "code": "RETURN-WH", "name": "Returns warehouse"
+    })
+    opening = client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"],
+        "product_id": product.json()["id"],
+        "quantity_delta_milli": 3000,
+        "movement_type": "receipt",
+        "idempotency_key": "return-opening-stock",
+    })
+    account = client.post("/api/v1/cash-accounts", headers=scoped, json={
+        "code": "RETURN-CASH", "name": "Returns till", "currency_code": "GBP"
+    })
+    assert customer.status_code == 201
+    assert opening.status_code == 201
+    assert account.status_code == 201
+    invoice = client.post("/api/v1/sales", headers=scoped, json={
+        "invoice_number": "RETURN-INV-01",
+        "customer_id": customer.json()["id"],
+        "warehouse_id": warehouse.json()["id"],
+        "discount_minor": 1000,
+        "lines": [{"product_id": product.json()["id"], "quantity_milli": 2000}],
+    })
+    assert invoice.status_code == 201
+    posted = client.post(f"/api/v1/sales/{invoice.json()['id']}/post", headers=scoped)
+    assert posted.status_code == 200
+    sale_line_id = posted.json()["lines"][0]["id"]
+    payment = client.post("/api/v1/cash-transactions", headers=scoped, json={
+        "cash_account_id": account.json()["id"],
+        "direction": "in",
+        "amount_minor": 9000,
+        "payment_method": "cash",
+        "sale_id": invoice.json()["id"],
+        "idempotency_key": "return-invoice-payment",
+    })
+    assert payment.status_code == 201
+    return_payload = {
+        "return_number": "RET-0001",
+        "warehouse_id": warehouse.json()["id"],
+        "reason": "Customer returned one unit",
+        "idempotency_key": "return-idempotency-01",
+        "lines": [{"sale_line_id": sale_line_id, "quantity_milli": 1000}],
+        "refund_minor": 4500,
+        "cash_account_id": account.json()["id"],
+        "payment_method": "cash",
+    }
+    returned = client.post(f"/api/v1/sales/{invoice.json()['id']}/returns", headers=scoped, json=return_payload)
+    assert returned.status_code == 201
+    assert returned.json()["total_credit_minor"] == 4500
+    repeated = client.post(f"/api/v1/sales/{invoice.json()['id']}/returns", headers=scoped, json=return_payload)
+    assert repeated.status_code == 201
+    assert repeated.json()["id"] == returned.json()["id"]
+    balances = client.get("/api/v1/inventory/balances", headers=scoped)
+    assert balances.json()[0]["quantity_milli"] == 2000
+    account_balance = client.get("/api/v1/cash-accounts/balances", headers=scoped)
+    assert account_balance.json()[0]["balance_minor"] == 4500
+    customer_balance = client.get("/api/v1/customer-balances", headers=scoped)
+    assert customer_balance.json()[0]["invoiced_minor"] == 4500
+    assert customer_balance.json()[0]["received_minor"] == 4500
+    assert customer_balance.json()[0]["balance_minor"] == 0
+    over_return = client.post(f"/api/v1/sales/{invoice.json()['id']}/returns", headers=scoped, json={
+        "return_number": "RET-0002",
+        "warehouse_id": warehouse.json()["id"],
+        "reason": "Attempt to return too many",
+        "idempotency_key": "return-idempotency-02",
+        "lines": [{"sale_line_id": sale_line_id, "quantity_milli": 2000}],
+    })
+    assert over_return.status_code == 409
+
+
+def test_sales_return_rejects_refund_above_return_credit(client):
+    headers, company_id = create_workspace(client, "return-refund-limit@example.com")
+    scoped = {**headers, "X-Company-ID": company_id}
+    customer = client.post("/api/v1/contacts", headers=scoped, json={
+        "contact_type": "customer", "name": "Refund Limit Customer"
+    })
+    product = client.post("/api/v1/products", headers=scoped, json={
+        "sku": "REFUND-LIMIT", "name": "Refund limit item", "unit_price_minor": 3000
+    })
+    warehouse = client.post("/api/v1/warehouses", headers=scoped, json={
+        "code": "REFUND-LIMIT-WH", "name": "Refund limit warehouse"
+    })
+    client.post("/api/v1/inventory/movements", headers=scoped, json={
+        "warehouse_id": warehouse.json()["id"], "product_id": product.json()["id"],
+        "quantity_delta_milli": 1000, "movement_type": "receipt", "idempotency_key": "refund-limit-stock",
+    })
+    account = client.post("/api/v1/cash-accounts", headers=scoped, json={
+        "code": "REFUND-LIMIT-CASH", "name": "Refund limit till", "currency_code": "GBP"
+    })
+    invoice = client.post("/api/v1/sales", headers=scoped, json={
+        "invoice_number": "REFUND-LIMIT-INV", "customer_id": customer.json()["id"],
+        "warehouse_id": warehouse.json()["id"],
+        "lines": [{"product_id": product.json()["id"], "quantity_milli": 1000}],
+    })
+    client.post(f"/api/v1/sales/{invoice.json()['id']}/post", headers=scoped)
+    sale_line_id = client.get("/api/v1/sales", headers=scoped).json()[0]["lines"][0]["id"]
+    client.post("/api/v1/cash-transactions", headers=scoped, json={
+        "cash_account_id": account.json()["id"], "direction": "in", "amount_minor": 3000,
+        "payment_method": "cash", "sale_id": invoice.json()["id"], "idempotency_key": "refund-limit-paid",
+    })
+    response = client.post(f"/api/v1/sales/{invoice.json()['id']}/returns", headers=scoped, json={
+        "return_number": "REFUND-LIMIT-RET", "warehouse_id": warehouse.json()["id"],
+        "reason": "Refund exceeds credit", "idempotency_key": "refund-limit-return",
+        "lines": [{"sale_line_id": sale_line_id, "quantity_milli": 1000}],
+        "refund_minor": 3001, "cash_account_id": account.json()["id"],
+    })
+    assert response.status_code == 409
