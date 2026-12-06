@@ -2,7 +2,7 @@ import hashlib
 import json
 import uuid
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
@@ -184,11 +184,24 @@ def create_cash_account(
 
 
 @router.get("/companies/{company_id}/cash/transactions")
-def list_cash_transactions(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_cash_transactions(
+    company_id: uuid.UUID,
+    account_id: uuid.UUID | None = None,
+    direction: str | None = Query(default=None, pattern="^(in|out)$"),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db)
+    statement = select(CashTransaction).where(CashTransaction.company_id == company_id)
+    if account_id is not None:
+        statement = statement.where(CashTransaction.account_id == account_id)
+    if direction is not None:
+        statement = statement.where(CashTransaction.direction == direction)
     rows = db.scalars(
-        select(CashTransaction).where(CashTransaction.company_id == company_id)
-        .order_by(CashTransaction.created_at.desc()).limit(500)
+        statement.order_by(CashTransaction.created_at.desc(), CashTransaction.id.desc())
+        .offset(offset).limit(limit)
     ).all()
     return [{
         "id": str(row.id), "account_id": str(row.account_id), "branch_id": str(row.branch_id),
