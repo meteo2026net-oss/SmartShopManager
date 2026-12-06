@@ -45,8 +45,23 @@ class FinanceRepository {
     );
   }
 
-  Future<List<Map<String, dynamic>>> transactions(String companyId) =>
-      _cachedList(companyId, '/api/v1/companies/$companyId/cash/transactions');
+  Future<List<Map<String, dynamic>>> transactions(
+    String companyId, {
+    String? accountId,
+    String? direction,
+    int limit = 500,
+    int offset = 0,
+  }) {
+    final query = <String, String>{
+      'limit': limit.toString(),
+      'offset': offset.toString(),
+      if (accountId != null) 'account_id': accountId,
+      if (direction != null) 'direction': direction,
+    };
+    final path = '/api/v1/companies/$companyId/cash/transactions?'
+        '${Uri(queryParameters: query).query}';
+    return _cachedList(companyId, path);
+  }
 
   Future<List<Map<String, dynamic>>> _cachedList(String companyId, String path) async {
     final key = '$companyId|$path';
