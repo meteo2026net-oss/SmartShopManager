@@ -13,6 +13,7 @@ abstract class ExpensesLocalStore {
     required int amountMinor,
     required String paymentMethod,
     String? branchId,
+    String? idempotencyKey,
   });
   Future<List<Map<String, dynamic>>> list(String companyId);
   Future<void> cacheRemote(Map<String, dynamic> expense, String companyId);
@@ -34,6 +35,7 @@ class LocalExpensesRepository implements ExpensesLocalStore {
     required int amountMinor,
     required String paymentMethod,
     String? branchId,
+    String? idempotencyKey,
   }) async {
     if (companyId.trim().isEmpty ||
         category.trim().length < 2 ||
@@ -43,6 +45,10 @@ class LocalExpensesRepository implements ExpensesLocalStore {
       throw ArgumentError('Valid company, category, description, amount and payment method are required.');
     }
     final id = _uuid.v4();
+    final operationId = idempotencyKey?.trim().isNotEmpty == true
+        ? idempotencyKey!.trim()
+        : _uuid.v4();
+    if (operationId.length > 128) throw ArgumentError('Idempotency key is too long.');
     final now = DateTime.now().toUtc().toIso8601String();
     final db = await _database.database;
     final row = <String, dynamic>{
@@ -57,9 +63,31 @@ class LocalExpensesRepository implements ExpensesLocalStore {
       'sync_state': 'pending',
     };
     await db.transaction((txn) async {
+      final prior = await txn.query(
+        'sync_outbox',
+        columns: ['entity_id'],
+        where: 'idempotency_key = ?',
+        whereArgs: [operationId],
+        limit: 1,
+      );
+      if (prior.isNotEmpty) {
+        final existing = await txn.query(
+          'operating_expenses_local',
+          where: 'id = ? AND company_id = ?',
+          whereArgs: [prior.first['entity_id'], companyId],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) {
+          row
+            ..clear()
+            ..addAll(existing.first);
+          return;
+        }
+        throw StateError('Expense idempotency key is already assigned to another operation.');
+      }
       await txn.insert('operating_expenses_local', row);
       await txn.insert('sync_outbox', {
-        'id': _uuid.v4(),
+        'id': operationId,
         'company_id': companyId,
         'entity_type': 'expense',
         'entity_id': id,
