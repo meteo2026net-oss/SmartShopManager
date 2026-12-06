@@ -457,8 +457,32 @@ def get_purchase(company_id: uuid.UUID, order_id: uuid.UUID,
 
 
 @router.post("/companies/{company_id}/purchases", status_code=status.HTTP_201_CREATED)
-def create_purchase(company_id: uuid.UUID, payload: PurchaseCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_purchase(
+    company_id: uuid.UUID,
+    payload: PurchaseCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
+    endpoint = f"POST:/companies/{company_id}/purchases"
+    request_hash = _idempotency_hash(payload) if idempotency_key else None
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        prior = db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.company_id == company_id,
+            IdempotencyRecord.user_id == user.id,
+            IdempotencyRecord.endpoint == endpoint,
+            IdempotencyRecord.key == idempotency_key,
+        ))
+        if prior is not None:
+            if prior.request_hash != request_hash:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
+            if prior.response_json is None:
+                raise HTTPException(status_code=409, detail="An identical request is still being processed")
+            return prior.response_json
     _, warehouse = _company_branch_warehouse(db, company_id, payload.branch_id, payload.warehouse_id)
     for line in payload.lines:
         product = db.scalar(select(Product).where(Product.id == line.product_id, Product.company_id == company_id, Product.is_active.is_(True)))
@@ -476,12 +500,26 @@ def create_purchase(company_id: uuid.UUID, payload: PurchaseCreate, user: User =
                 order_id=order.id, product_id=line.product_id, ordered_quantity=line.quantity,
                 received_quantity=0, unit_cost_minor=line.unit_cost_minor,
             ))
+        response = {"id": str(order.id), "order_number": order.order_number, "status": order.status}
+        if idempotency_key is not None:
+            db.add(IdempotencyRecord(
+                company_id=company_id, user_id=user.id, endpoint=endpoint,
+                key=idempotency_key, request_hash=request_hash, response_json=response,
+            ))
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Purchase order number already exists") from None
-    db.refresh(order)
-    return {"id": str(order.id), "order_number": order.order_number, "status": order.status}
+        if idempotency_key is not None:
+            prior = db.scalar(select(IdempotencyRecord).where(
+                IdempotencyRecord.company_id == company_id,
+                IdempotencyRecord.user_id == user.id,
+                IdempotencyRecord.endpoint == endpoint,
+                IdempotencyRecord.key == idempotency_key,
+            ))
+            if prior is not None and prior.request_hash == request_hash and prior.response_json is not None:
+                return prior.response_json
+        raise HTTPException(status_code=409, detail="Purchase order conflicts with an existing operation") from None
+    return response
 
 
 @router.post("/companies/{company_id}/purchases/{order_id}/receipts")
