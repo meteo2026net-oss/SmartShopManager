@@ -256,7 +256,10 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
                           builder: (_) => RemoteOperationsScreen(
                             companyId: companyId,
                             currencyCode: currency,
-                            repository: RemoteOperationsRepository(widget.api),
+                            repository: RemoteOperationsRepository(
+                              widget.api,
+                              syncNow: _cashSync.syncNow,
+                            ),
                           ),
                         ),
                       ),
