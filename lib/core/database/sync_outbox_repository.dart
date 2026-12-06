@@ -51,7 +51,14 @@ class SyncOutboxRepository {
     );
     final existing = await db.query(
       'sync_outbox',
-      columns: ['id'],
+      columns: [
+        'id',
+        'company_id',
+        'entity_type',
+        'entity_id',
+        'operation',
+        'payload_json',
+      ],
       where: 'idempotency_key = ?',
       whereArgs: [key],
       limit: 1,
@@ -59,7 +66,18 @@ class SyncOutboxRepository {
     if (existing.isEmpty) {
       throw StateError('Could not persist the queued operation');
     }
-    return existing.first['id']! as String;
+    final prior = existing.first;
+    final sameOperation = prior['company_id'] == companyId &&
+        prior['entity_type'] == entityType &&
+        prior['entity_id'] == entityId &&
+        prior['operation'] == operation &&
+        prior['payload_json'] == jsonEncode(payload);
+    if (!sameOperation) {
+      throw StateError(
+        'Idempotency key is already assigned to a different operation',
+      );
+    }
+    return prior['id']! as String;
   }
 
   /// Atomically claims due work so two workers on this device do not send
