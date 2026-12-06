@@ -2,6 +2,8 @@ import hashlib
 import json
 import uuid
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, func, select
@@ -13,6 +15,7 @@ from ..database import get_db
 from ..dependencies import get_current_user, require_company_membership
 from ..finance_models import CashAccount, CashTransaction
 from ..commerce_models import IdempotencyRecord
+from ..ledger_models import LedgerAccount
 from ..models import Branch, User
 
 router = APIRouter(tags=["cash management"])
@@ -37,6 +40,16 @@ class CashAccountCreate(BaseModel):
     @classmethod
     def uppercase_currency(cls, value):
         return value.upper()
+
+
+class CashReconciliationCreate(BaseModel):
+    target_account_id: uuid.UUID
+    reason: str = Field(min_length=3, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def trim_reason(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class CashTransactionCreate(BaseModel):
@@ -208,6 +221,8 @@ def list_cash_transactions(
         "direction": row.direction, "category": row.category, "amount_minor": row.amount_minor,
         "currency_code": row.currency_code, "reference": row.reference, "notes": row.notes,
         "created_at": row.created_at.isoformat(),
+        "reconciled_at": row.reconciled_at.isoformat() if row.reconciled_at else None,
+        "reconciliation_entry_id": str(row.reconciliation_entry_id) if row.reconciliation_entry_id else None,
     } for row in rows]
 
 
@@ -324,3 +339,65 @@ def create_cash_transaction(
             return replay
         raise HTTPException(status_code=409, detail="Cash transaction conflicts with an existing operation") from None
     return response
+
+
+@router.post("/companies/{company_id}/cash/transactions/{transaction_id}/reconcile", status_code=status.HTTP_201_CREATED)
+def reconcile_bank_transaction(
+    company_id: uuid.UUID,
+    transaction_id: uuid.UUID,
+    payload: CashReconciliationCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_membership(company_id, user, db, {"owner", "admin", "accountant"})
+    transaction = db.scalar(
+        select(CashTransaction).where(
+            CashTransaction.id == transaction_id,
+            CashTransaction.company_id == company_id,
+        ).with_for_update()
+    )
+    if transaction is None:
+        raise HTTPException(status_code=404, detail="Cash transaction not found")
+    if transaction.reconciled_at is not None:
+        raise HTTPException(status_code=409, detail="Cash transaction has already been reconciled")
+
+    cash_account = db.scalar(select(CashAccount).where(
+        CashAccount.id == transaction.account_id,
+        CashAccount.company_id == company_id,
+    ))
+    if cash_account is None or cash_account.account_type != "bank":
+        raise HTTPException(status_code=422, detail="Only bank-account transactions can be reconciled")
+
+    target = db.scalar(select(LedgerAccount).where(
+        LedgerAccount.id == payload.target_account_id,
+        LedgerAccount.company_id == company_id,
+        LedgerAccount.is_active.is_(True),
+    ))
+    if target is None:
+        raise HTTPException(status_code=422, detail="Target ledger account must be active and belong to this company")
+    if target.code in {"SYS-CASH", "SYS-BANK", "SYS-CASH-CLEARING"}:
+        raise HTTPException(status_code=422, detail="Choose a non-cash ledger account for reconciliation")
+
+    chart = ensure_default_chart(db, company_id)
+    clearing = chart["SYS-CASH-CLEARING"]
+    if transaction.direction == "in":
+        lines = [(clearing, transaction.amount_minor, 0), (target, 0, transaction.amount_minor)]
+    else:
+        lines = [(target, transaction.amount_minor, 0), (clearing, 0, transaction.amount_minor)]
+    entry = post_system_journal(
+        db, company_id=company_id, user_id=user.id,
+        entry_number=f"SYS-BANK-RECON-{transaction.id.hex}",
+        description=f"Bank reconciliation — {payload.reason.strip()}",
+        reference=str(transaction.id), lines=lines,
+    )
+    transaction.reconciled_at = datetime.now(timezone.utc)
+    transaction.reconciled_by = user.id
+    transaction.reconciliation_entry_id = entry.id
+    db.commit()
+    return {
+        "transaction_id": str(transaction.id),
+        "reconciled_at": transaction.reconciled_at.isoformat(),
+        "journal_entry_id": str(entry.id),
+        "target_account_id": str(target.id),
+        "amount_minor": transaction.amount_minor,
+    }
