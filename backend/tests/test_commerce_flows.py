@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.database import SessionLocal
 from app.models import Warehouse
-from app.commerce_models import PurchaseOrderLine
+from app.commerce_models import PurchaseOrderLine, SalesInvoiceLine
 
 client = TestClient(app)
 
@@ -59,6 +59,62 @@ def test_product_creation_preserves_client_id_and_is_idempotent():
     listed = client.get(url, headers=headers)
     assert listed.status_code == 200
     assert sum(item["id"] == local_product_id for item in listed.json()) == 1
+
+
+
+def test_offline_sale_preserves_client_ids_and_replays_idempotently():
+    headers, company_id, branch, warehouse_id, product_id = workspace()
+    receipt = client.post(
+        f"/api/v1/companies/{company_id}/stock/receipts",
+        headers=headers,
+        json={
+            "branch_id": branch["id"],
+            "warehouse_id": warehouse_id,
+            "product_id": product_id,
+            "quantity": 5,
+        },
+    )
+    assert receipt.status_code == 201, receipt.text
+
+    sale_id = str(uuid4())
+    line_id = str(uuid4())
+    key_headers = {**headers, "Idempotency-Key": "offline-sale-create-001"}
+    url = f"/api/v1/companies/{company_id}/sales"
+    payload = {
+        "id": sale_id,
+        "branch_id": branch["id"],
+        "warehouse_id": warehouse_id,
+        "invoice_number": f"OFFLINE-{uuid4().hex[:8]}",
+        "discount_minor": 0,
+        "lines": [{
+            "id": line_id,
+            "product_id": product_id,
+            "quantity": 2,
+            "unit_price_minor": 1000,
+        }],
+        "initial_payment_minor": 0,
+        "payment_method": "cash",
+    }
+    first = client.post(url, headers=key_headers, json=payload)
+    replay = client.post(url, headers=key_headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert first.json()["id"] == sale_id
+    assert replay.json() == first.json()
+
+    with SessionLocal() as db:
+        persisted_line = db.query(SalesInvoiceLine).filter_by(id=UUID(line_id)).one()
+        assert str(persisted_line.invoice_id) == sale_id
+
+    changed = {**payload, "discount_minor": 100}
+    conflict = client.post(url, headers=key_headers, json=changed)
+    assert conflict.status_code == 409
+    balances = client.get(
+        f"/api/v1/companies/{company_id}/stock",
+        headers=headers,
+    )
+    assert balances.status_code == 200
+    assert balances.json()[0]["quantity"] == 3
 
 
 def test_sale_decrements_stock_and_records_partial_payment():
