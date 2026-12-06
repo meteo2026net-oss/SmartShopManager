@@ -210,10 +210,12 @@ class _ApiRepairScreenState extends State<ApiRepairScreen> {
         future: _data,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('تعذر تحميل بطاقات الصيانة'),
-            TextButton(onPressed: _refresh, child: const Text('إعادة المحاولة')),
-          ]));
+          if (snapshot.hasError) {
+            return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('تعذر تحميل بطاقات الصيانة'),
+              TextButton(onPressed: _refresh, child: const Text('إعادة المحاولة')),
+            ]));
+          }
           final data = snapshot.data!;
           final customers = {for (final c in data.customers) c['id'].toString(): c['name'].toString()};
           final warehouses = {for (final w in data.warehouses) w['id'].toString(): w['name'].toString()};
