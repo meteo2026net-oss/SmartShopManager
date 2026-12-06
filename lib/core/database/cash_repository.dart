@@ -146,8 +146,9 @@ class CashRepository {
         'occurred_at': now,
         'created_at': now,
       });
+      final operationId = _uuid.v4();
       await txn.insert('sync_outbox', {
-        'id': _uuid.v4(),
+        'id': operationId,
         'company_id': companyId,
         'entity_type': 'cash_transaction',
         'entity_id': id.trim(),
@@ -164,6 +165,10 @@ class CashRepository {
           'occurredAt': now,
         }),
         'created_at': now,
+        'updated_at': now,
+        'attempt_count': 0,
+        'state': 'pending',
+        'idempotency_key': operationId,
       });
     });
   }
