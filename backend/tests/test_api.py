@@ -134,6 +134,18 @@ def test_sales_invoice_draft_post_and_tenant_scope(client):
     movements = client.get("/api/v1/inventory/movements", headers=scoped)
     assert movements.status_code == 200
     assert len(movements.json()) == 2
+    excess_invoice = client.post("/api/v1/sales", headers=scoped, json={
+        "invoice_number": "INV-INSUFFICIENT",
+        "warehouse_id": warehouse.json()["id"],
+        "lines": [{"product_id": product.json()["id"], "quantity_milli": 2000}],
+    })
+    assert excess_invoice.status_code == 201
+    rejected_post = client.post(f"/api/v1/sales/{excess_invoice.json()['id']}/post", headers=scoped)
+    assert rejected_post.status_code == 409
+    still_draft = client.get("/api/v1/sales", headers=scoped).json()[0]
+    assert still_draft["status"] == "draft"
+    unchanged_balance = client.get("/api/v1/inventory/balances", headers=scoped).json()
+    assert unchanged_balance[0]["quantity_milli"] == 1000
     repeated = client.post(f"/api/v1/sales/{invoice.json()['id']}/post", headers=scoped)
     assert repeated.status_code == 409
     listed = client.get("/api/v1/sales", headers=scoped)
