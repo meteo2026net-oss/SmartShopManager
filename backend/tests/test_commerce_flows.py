@@ -176,14 +176,37 @@ def test_purchase_receipts_are_partial_and_cannot_over_receive():
 
 def test_operating_expense_is_company_scoped_and_listed():
     headers, company_id, branch, _, _ = workspace()
-    created = client.post(f"/api/v1/companies/{company_id}/expenses", headers=headers, json={
+    expense_id = str(uuid4())
+    key = f"expense-{uuid4().hex}"
+    payload = {
+        "id": expense_id,
         "branch_id": branch["id"], "category": "rent", "description": "Monthly shop rent",
         "amount_minor": 85000, "payment_method": "bank_transfer",
-    })
+    }
+    created = client.post(
+        f"/api/v1/companies/{company_id}/expenses",
+        headers={**headers, "Idempotency-Key": key},
+        json=payload,
+    )
     assert created.status_code == 201, created.text
+    assert created.json()["id"] == expense_id
+    replay = client.post(
+        f"/api/v1/companies/{company_id}/expenses",
+        headers={**headers, "Idempotency-Key": key},
+        json=payload,
+    )
+    assert replay.status_code == 200
+    assert replay.json()["id"] == expense_id
+    conflict = client.post(
+        f"/api/v1/companies/{company_id}/expenses",
+        headers={**headers, "Idempotency-Key": key},
+        json={**payload, "amount_minor": 86000},
+    )
+    assert conflict.status_code == 409
     listed = client.get(f"/api/v1/companies/{company_id}/expenses", headers=headers)
     assert listed.status_code == 200
     assert listed.json()[0]["amount_minor"] == 85000
+    assert listed.json()[0]["id"] == expense_id
     trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
     assert trial.json()["is_balanced"] is True
     assert trial.json()["total_debit_minor"] == trial.json()["total_credit_minor"] == 85000
