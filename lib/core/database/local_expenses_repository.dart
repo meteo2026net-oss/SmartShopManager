@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import 'app_database.dart';
 
 abstract class ExpensesLocalStore {
+  @override
   Future<Map<String, dynamic>> create({
     required String companyId,
     required String category,
@@ -119,6 +120,7 @@ class LocalExpensesRepository implements ExpensesLocalStore {
     return row;
   }
 
+  @override
   Future<List<Map<String, dynamic>>> list(String companyId) async {
     final db = await _database.database;
     final rows = await db.query(
@@ -130,6 +132,7 @@ class LocalExpensesRepository implements ExpensesLocalStore {
     return rows.map((row) => Map<String, dynamic>.from(row)).toList(growable: false);
   }
 
+  @override
   Future<void> cacheRemote(Map<String, dynamic> expense, String companyId) async {
     final id = expense['id'];
     if (id is! String || id.isEmpty) return;
