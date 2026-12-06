@@ -714,6 +714,17 @@ def receive_purchase(
         raise HTTPException(status_code=404, detail="Purchase order not found")
     if order.status in {"received", "cancelled"}:
         raise HTTPException(status_code=409, detail="Purchase order cannot receive more items")
+    # Recheck after locking the order to make concurrent retries idempotent.
+    existing_receipt = db.query(PurchaseReceipt).filter_by(
+        company_id=company_id, idempotency_key=payload.idempotency_key
+    ).first()
+    if existing_receipt:
+        if existing_receipt.purchase_order_id != purchase_id or existing_receipt.payload_hash != payload_hash:
+            raise HTTPException(status_code=409, detail="Receiving idempotency key was used for a different request")
+        order.lines = db.query(PurchaseLine).filter_by(
+            company_id=company_id, purchase_order_id=order.id
+        ).all()
+        return order
     line_ids = [item["purchase_line_id"] for item in canonical_lines]
     lines = db.query(PurchaseLine).filter(
         PurchaseLine.company_id == company_id,
