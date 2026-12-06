@@ -143,3 +143,44 @@ def test_new_company_gets_default_chart_on_first_accounting_visit():
     assert trial.json()["is_balanced"] is True
     assert trial.json()["total_debit_minor"] == 0
     assert trial.json()["total_credit_minor"] == 0
+
+
+
+def test_accounting_text_fields_reject_whitespace_only_values():
+    headers, company_id = create_workspace()
+
+    blank_account = client.post(
+        f"/api/v1/companies/{company_id}/accounting/accounts",
+        headers=headers,
+        json={"code": "   ", "name": "   ", "account_type": "asset"},
+    )
+    assert blank_account.status_code == 422
+
+    blank_entry = client.post(
+        f"/api/v1/companies/{company_id}/accounting/journal",
+        headers=headers,
+        json={
+            "entry_number": "   ",
+            "description": "Valid description",
+            "lines": [],
+        },
+    )
+    assert blank_entry.status_code == 422
+
+    cash = create_account(headers, company_id, "1000", "asset")
+    sales = create_account(headers, company_id, "4000", "revenue")
+    valid = client.post(
+        f"/api/v1/companies/{company_id}/accounting/journal",
+        headers=headers,
+        json={
+            "entry_number": "  JE-TRIM-01  ",
+            "description": "  Trimmed journal description  ",
+            "reference": "  POS-TRIM  ",
+            "lines": [
+                {"account_id": cash, "debit_minor": 1250, "credit_minor": 0},
+                {"account_id": sales, "debit_minor": 0, "credit_minor": 1250},
+            ],
+        },
+    )
+    assert valid.status_code == 201, valid.text
+    assert valid.json()["entry_number"] == "JE-TRIM-01"
