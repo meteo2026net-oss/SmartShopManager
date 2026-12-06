@@ -1,0 +1,97 @@
+import 'package:smart_shop_manager/core/network/api_client.dart';
+
+class RemoteOperationsRepository {
+  RemoteOperationsRepository(this._api);
+
+  final ApiClient _api;
+
+  Future<List<Map<String, dynamic>>> branches(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/branches'));
+
+  Future<List<Map<String, dynamic>>> warehouses(
+    String companyId, String branchId,
+  ) async => _list(await _api.get(
+        '/api/v1/companies/$companyId/warehouses?branch_id=$branchId',
+      ));
+
+  Future<List<Map<String, dynamic>>> products(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/products'));
+
+  Future<List<Map<String, dynamic>>> sales(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/sales'));
+
+  Future<List<Map<String, dynamic>>> purchases(String companyId) async =>
+      _list(await _api.get('/api/v1/companies/$companyId/purchases'));
+
+  Future<Map<String, dynamic>> purchaseDetail(
+    String companyId, String orderId,
+  ) => _api.get('/api/v1/companies/$companyId/purchases/$orderId');
+
+  Future<Map<String, dynamic>> createSale(
+    String companyId, {
+    required String branchId,
+    required String warehouseId,
+    required String invoiceNumber,
+    required String productId,
+    required int quantity,
+    required int unitPriceMinor,
+    required int initialPaymentMinor,
+    required String paymentMethod,
+  }) => _api.post('/api/v1/companies/$companyId/sales', body: {
+        'branch_id': branchId,
+        'warehouse_id': warehouseId,
+        'invoice_number': invoiceNumber,
+        'lines': [
+          {
+            'product_id': productId,
+            'quantity': quantity,
+            'unit_price_minor': unitPriceMinor,
+          }
+        ],
+        'initial_payment_minor': initialPaymentMinor,
+        'payment_method': paymentMethod,
+      });
+
+  Future<Map<String, dynamic>> createPurchase(
+    String companyId, {
+    required String branchId,
+    required String warehouseId,
+    required String orderNumber,
+    required String supplierName,
+    required String productId,
+    required int quantity,
+    required int unitCostMinor,
+  }) => _api.post('/api/v1/companies/$companyId/purchases', body: {
+        'branch_id': branchId,
+        'warehouse_id': warehouseId,
+        'order_number': orderNumber,
+        'supplier_name': supplierName,
+        'lines': [
+          {
+            'product_id': productId,
+            'quantity': quantity,
+            'unit_cost_minor': unitCostMinor,
+          }
+        ],
+      });
+
+  Future<Map<String, dynamic>> receivePurchase(
+    String companyId,
+    String orderId, {
+    required String orderLineId,
+    required int quantity,
+  }) => _api.post(
+        '/api/v1/companies/$companyId/purchases/$orderId/receipts',
+        body: {
+          'lines': [
+            {'order_line_id': orderLineId, 'quantity': quantity}
+          ],
+        },
+      );
+
+  List<Map<String, dynamic>> _list(Map<String, dynamic> response) {
+    final value = response['items'];
+    if (value is! List) return const [];
+    return value.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+}
