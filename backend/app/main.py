@@ -1101,11 +1101,32 @@ def create_sales_return(
         ).all()
         return existing
 
+    account = None
+    if payload.refund_minor > 0:
+        if not payload.cash_account_id:
+            raise HTTPException(status_code=422, detail="Select a cash account for the refund")
+        account = db.query(CashAccount).filter_by(
+            id=payload.cash_account_id, company_id=company_id, is_active=True
+        ).with_for_update().first()
+        if account is None:
+            raise HTTPException(status_code=422, detail="Refund cash account is unavailable")
+
     sale = db.query(Sale).filter_by(
         id=sale_id, company_id=company_id
     ).with_for_update().first()
     if sale is None or sale.status != "posted":
         raise HTTPException(status_code=422, detail="Only posted invoices can be returned")
+    # Recheck after locking the sale so concurrent retries cannot duplicate a return.
+    existing = db.query(SalesReturn).filter_by(
+        company_id=company_id, idempotency_key=payload.idempotency_key
+    ).first()
+    if existing:
+        if existing.sale_id != sale_id or existing.request_hash != request_hash:
+            raise HTTPException(status_code=409, detail="Return idempotency key was used for a different request")
+        existing.lines = db.query(SalesReturnLine).filter_by(
+            company_id=company_id, sales_return_id=existing.id
+        ).all()
+        return existing
     warehouse = db.query(Warehouse).filter_by(
         id=payload.warehouse_id, company_id=company_id, is_active=True
     ).first()
@@ -1150,15 +1171,7 @@ def create_sales_return(
     if payload.refund_minor > total_credit:
         raise HTTPException(status_code=409, detail=f"Refund exceeds return credit of {total_credit} minor units")
 
-    account = None
     if payload.refund_minor > 0:
-        if not payload.cash_account_id:
-            raise HTTPException(status_code=422, detail="Select a cash account for the refund")
-        account = db.query(CashAccount).filter_by(
-            id=payload.cash_account_id, company_id=company_id, is_active=True
-        ).with_for_update().first()
-        if account is None:
-            raise HTTPException(status_code=422, detail="Refund cash account is unavailable")
         from sqlalchemy import case
         current_balance = db.query(func.coalesce(func.sum(case(
             (CashTransaction.direction == "in", CashTransaction.amount_minor),
