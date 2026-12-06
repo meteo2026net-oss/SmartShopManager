@@ -29,6 +29,11 @@ def test_cash_account_transactions_update_balance_and_prevent_overdraft():
     })
     assert created.status_code == 201, created.text
     account_id = created.json()["id"]
+    journal = client.get(f"/api/v1/companies/{company_id}/accounting/journal", headers=headers)
+    assert journal.status_code == 200, journal.text
+    opening_entry = next(row for row in journal.json() if row["reference"] == account_id)
+    assert opening_entry["total_debit_minor"] == 1000
+    assert opening_entry["total_credit_minor"] == 1000
     incoming = client.post(f"/api/v1/companies/{company_id}/cash/transactions", headers=headers, json={
         "account_id": account_id, "direction": "in", "category": "sale",
         "amount_minor": 1000, "currency_code": "GBP",
