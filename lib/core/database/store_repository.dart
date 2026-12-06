@@ -408,7 +408,7 @@ class StoreRepository {
             'productId': line.productId,
             'quantity': line.quantity,
             'unitPriceMinor': line.unitPriceMinor,
-          }).toList(),
+          },).toList(),
         }),
         'created_at': now,
       });
