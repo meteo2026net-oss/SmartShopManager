@@ -1,9 +1,12 @@
 import uuid
+from datetime import datetime, timezone
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .ledger_models import JournalEntry, JournalEntryLine, LedgerAccount
+from .ledger_models import AccountingPeriod, JournalEntry, JournalEntryLine, LedgerAccount
+from .models import Company
 
 
 DEFAULT_CHART = {
@@ -38,6 +41,20 @@ def ensure_default_chart(db: Session, company_id: uuid.UUID) -> dict[str, Ledger
     return accounts
 
 
+def ensure_accounting_period_open(db: Session, company_id: uuid.UUID) -> None:
+    # Serialize all posting paths against period closing by locking the company row.
+    db.scalar(select(Company.id).where(Company.id == company_id).with_for_update())
+    posting_day = datetime.now(timezone.utc).date()
+    closed_period = db.scalar(select(AccountingPeriod.id).where(
+        AccountingPeriod.company_id == company_id,
+        AccountingPeriod.status == "closed",
+        AccountingPeriod.starts_on <= posting_day,
+        AccountingPeriod.ends_on >= posting_day,
+    ))
+    if closed_period is not None:
+        raise HTTPException(status_code=409, detail="Accounting period is closed")
+
+
 def post_system_journal(
     db: Session,
     *,
@@ -48,6 +65,7 @@ def post_system_journal(
     reference: str | None,
     lines: list[tuple[LedgerAccount, int, int]],
 ) -> JournalEntry | None:
+    ensure_accounting_period_open(db, company_id)
     debit_total = sum(debit for _, debit, _ in lines)
     credit_total = sum(credit for _, _, credit in lines)
     if debit_total == 0 and credit_total == 0:

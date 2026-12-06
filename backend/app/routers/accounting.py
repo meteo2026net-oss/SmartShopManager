@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..accounting_service import ensure_default_chart
+from ..accounting_service import ensure_accounting_period_open, ensure_default_chart
 from ..database import get_db
 from ..dependencies import get_current_user, require_company_membership
 from ..ledger_models import AccountingPeriod, JournalEntry, JournalEntryLine, LedgerAccount
@@ -273,6 +273,7 @@ def trial_balance(company_id: uuid.UUID, user: User = Depends(get_current_user),
 def reverse_journal_entry(company_id: uuid.UUID, entry_id: uuid.UUID, payload: JournalReverseInput,
                           user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_company_membership(company_id, user, db, {"owner", "admin", "accountant"})
+    ensure_accounting_period_open(db, company_id)
     original = db.scalar(select(JournalEntry).where(
         JournalEntry.id == entry_id, JournalEntry.company_id == company_id,
         JournalEntry.status == "posted",

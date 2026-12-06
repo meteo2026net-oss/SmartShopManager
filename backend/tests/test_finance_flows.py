@@ -399,3 +399,54 @@ def test_bank_reconciliation_rejects_cash_accounts_and_foreign_ledger_accounts()
         json={"target_account_id": foreign_target["id"], "reason": "Foreign account"},
     )
     assert foreign_response.status_code == 422
+
+
+def test_closed_period_blocks_system_generated_cash_journal_and_rolls_back_movement():
+    from datetime import date
+
+    headers, company_id, branch_id = workspace()
+    created = client.post(
+        f"/api/v1/companies/{company_id}/cash/accounts",
+        headers=headers,
+        json={
+            "branch_id": branch_id,
+            "name": "Closed period bank",
+            "account_type": "bank",
+            "currency_code": "GBP",
+            "opening_balance_minor": 0,
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    today = date.today()
+    closed = client.post(
+        f"/api/v1/companies/{company_id}/accounting/periods/close",
+        headers=headers,
+        json={
+            "starts_on": today.replace(day=1).isoformat(),
+            "ends_on": today.isoformat(),
+            "reason": "Close before bank movement",
+        },
+    )
+    assert closed.status_code == 201, closed.text
+
+    movement = client.post(
+        f"/api/v1/companies/{company_id}/cash/transactions",
+        headers=headers,
+        json={
+            "account_id": created.json()["id"],
+            "direction": "in",
+            "category": "deposit",
+            "amount_minor": 500,
+            "currency_code": "GBP",
+        },
+    )
+    assert movement.status_code == 409
+    assert "closed" in movement.json()["detail"].lower()
+
+    history = client.get(
+        f"/api/v1/companies/{company_id}/cash/transactions",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    assert history.json() == []
