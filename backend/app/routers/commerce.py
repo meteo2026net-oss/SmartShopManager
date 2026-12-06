@@ -47,12 +47,14 @@ class PaymentInput(BaseModel):
 
 
 class PurchaseLineInput(BaseModel):
+    id: uuid.UUID | None = None
     product_id: uuid.UUID
     quantity: int = Field(gt=0, le=1000000)
     unit_cost_minor: int = Field(ge=0, le=1000000000)
 
 
 class PurchaseCreate(BaseModel):
+    id: uuid.UUID | None = None
     branch_id: uuid.UUID
     warehouse_id: uuid.UUID
     order_number: str = Field(min_length=1, max_length=80)
@@ -493,6 +495,7 @@ def create_purchase(
         if product is None:
             raise HTTPException(status_code=404, detail="A product was not found in this company")
     order = PurchaseOrder(
+        id=payload.id or uuid.uuid4(),
         company_id=company_id, branch_id=payload.branch_id, warehouse_id=warehouse.id,
         order_number=payload.order_number.strip(), supplier_name=payload.supplier_name.strip(), created_by=user.id,
     )
@@ -501,6 +504,7 @@ def create_purchase(
         db.flush()
         for line in payload.lines:
             db.add(PurchaseOrderLine(
+                id=line.id or uuid.uuid4(),
                 order_id=order.id, product_id=line.product_id, ordered_quantity=line.quantity,
                 received_quantity=0, unit_cost_minor=line.unit_cost_minor,
             ))
