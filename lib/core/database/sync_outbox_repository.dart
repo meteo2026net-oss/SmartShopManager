@@ -303,6 +303,7 @@ class SyncOutboxWorker {
     required SyncOutboxSender sender,
     this.maxAttempts = 8,
     this.supportedEntityTypes,
+    this.isPermanentFailure,
   })  : _repository = repository,
         _sender = sender;
 
@@ -310,6 +311,7 @@ class SyncOutboxWorker {
   final SyncOutboxSender _sender;
   final int maxAttempts;
   final Set<String>? supportedEntityTypes;
+  final bool Function(Object error)? isPermanentFailure;
 
   Future<SyncBatchResult> runBatch({int limit = 20}) async {
     // Recover work abandoned by a previous process before claiming a new batch.
@@ -328,12 +330,14 @@ class SyncOutboxWorker {
         await _repository.markSynced(entry.id);
         synced++;
       } catch (error) {
+        final permanent = isPermanentFailure?.call(error) ?? false;
+        final attemptLimit = permanent ? 1 : maxAttempts;
         await _repository.markRetryableFailure(
           entry.id,
           error,
-          maxAttempts: maxAttempts,
+          maxAttempts: attemptLimit,
         );
-        if (entry.attemptCount + 1 >= maxAttempts) {
+        if (entry.attemptCount + 1 >= attemptLimit) {
           deadLettered++;
         } else {
           retryScheduled++;
