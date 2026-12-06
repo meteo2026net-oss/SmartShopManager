@@ -57,3 +57,18 @@
 
 ## معيار إعلان الإنجاز
 لا توضع علامة مكتمل إلا بعد وجود تنفيذ في المستودع ودليل اختبار أو تحقق مناسب. لا يعتبر وجود الوثائق وحده إنجازاً وظيفياً.
+
+
+## Backend domain APIs (in progress)
+
+- [x] Tenant-scoped customers and suppliers API with archive support
+- [x] Flutter customer and supplier screens backed by the API
+- [x] Sales invoice draft/list/post API with integer minor-unit money and fractional quantity representation
+- [x] Flutter sales invoice screen connected to the API
+- [x] PostgreSQL RLS and composite tenant references for sales invoices and lines
+- [ ] Inventory ledger and stock availability validation before invoice posting
+- [ ] Payment allocation, receipts, refunds, and customer balances
+- [ ] Purchase orders, receiving, and supplier balances
+- [ ] Repair workflow and parts usage
+- [ ] Offline outbox, idempotency, retry, and conflict resolution
+- [ ] Production PostgreSQL RLS integration tests and hosted deployment
