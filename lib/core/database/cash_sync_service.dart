@@ -6,7 +6,7 @@ import '../network/api_client.dart';
 import 'cash_outbox_sender.dart';
 import 'sync_outbox_repository.dart';
 
-/// Connectivity-aware synchronization for the cash operations currently
+/// Connectivity-aware synchronization for supported commerce, inventory, and cash operations currently
 /// supported by the central API. Other outbox entity types remain queued.
 class CashSyncService {
   CashSyncService({
