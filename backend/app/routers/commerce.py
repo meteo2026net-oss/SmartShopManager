@@ -35,6 +35,12 @@ class SaleCreate(BaseModel):
     payment_method: str = Field(default="cash", pattern="^(cash|card|bank_transfer|other)$")
 
 
+class PaymentInput(BaseModel):
+    amount_minor: int = Field(gt=0, le=1000000000)
+    method: str = Field(pattern="^(cash|card|bank_transfer|other)$")
+    reference: str | None = Field(default=None, max_length=120)
+
+
 class PurchaseLineInput(BaseModel):
     product_id: uuid.UUID
     quantity: int = Field(gt=0, le=1000000)
@@ -163,6 +169,30 @@ def create_sale(company_id: uuid.UUID, payload: SaleCreate, user: User = Depends
     return {"id": str(invoice.id), "invoice_number": invoice.invoice_number,
             "subtotal_minor": subtotal, "discount_minor": payload.discount_minor,
             "total_minor": total, "paid_minor": invoice.paid_minor, "status": invoice.status}
+
+
+@router.post("/companies/{company_id}/sales/{invoice_id}/payments", status_code=status.HTTP_201_CREATED)
+def add_invoice_payment(company_id: uuid.UUID, invoice_id: uuid.UUID, payload: PaymentInput,
+                        user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "cashier", "accountant"})
+    invoice = db.scalar(select(SalesInvoice).where(
+        SalesInvoice.id == invoice_id, SalesInvoice.company_id == company_id
+    ).with_for_update())
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    outstanding = invoice.total_minor - invoice.paid_minor
+    if payload.amount_minor > outstanding:
+        raise HTTPException(status_code=409, detail="Payment exceeds the outstanding invoice balance")
+    payment = InvoicePayment(
+        company_id=company_id, invoice_id=invoice.id, amount_minor=payload.amount_minor,
+        method=payload.method, reference=payload.reference, received_by=user.id,
+    )
+    invoice.paid_minor += payload.amount_minor
+    invoice.status = "paid" if invoice.paid_minor == invoice.total_minor else "partial"
+    db.add(payment)
+    db.commit()
+    return {"invoice_id": str(invoice.id), "paid_minor": invoice.paid_minor,
+            "outstanding_minor": invoice.total_minor - invoice.paid_minor, "status": invoice.status}
 
 
 @router.get("/companies/{company_id}/purchases")
