@@ -35,6 +35,7 @@ jobs:
         run: python -m compileall -q app
       - name: Run backend tests
         env:
+          PYTHONPATH: ${{ github.workspace }}/backend
           DATABASE_URL: sqlite:///./ci_test.db
           JWT_SECRET_KEY: ci-only-test-secret-not-for-production-000000000000000000
         run: pytest -q
