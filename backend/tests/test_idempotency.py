@@ -1,0 +1,77 @@
+from uuid import UUID, uuid4
+
+from fastapi.testclient import TestClient
+
+from app.database import SessionLocal
+from app.main import app
+from app.models import Warehouse
+
+client = TestClient(app)
+
+
+def _workspace():
+    registered = client.post("/api/v1/auth/register", json={
+        "display_name": "Idempotency Owner",
+        "email": f"{uuid4()}@example.com",
+        "password": "safe-test-password-2026",
+        "company_name": "Idempotency Shop",
+        "base_currency": "GBP",
+    })
+    assert registered.status_code == 201, registered.text
+    headers = {"Authorization": f"Bearer {registered.json()['access_token']}"}
+    company_id = client.get("/api/v1/companies", headers=headers).json()[0]["id"]
+    branch = client.get(f"/api/v1/companies/{company_id}/branches", headers=headers).json()[0]
+    with SessionLocal() as db:
+        warehouse = db.query(Warehouse).filter_by(
+            company_id=UUID(company_id), branch_id=UUID(branch["id"])
+        ).one()
+        warehouse_id = str(warehouse.id)
+    product = client.post(f"/api/v1/companies/{company_id}/products", headers=headers, json={
+        "sku": f"IDEM-{uuid4().hex[:8]}",
+        "name": "Idempotent sale item",
+        "unit_price_minor": 1200,
+        "cost_price_minor": 500,
+    })
+    assert product.status_code == 201, product.text
+    receipt = client.post(f"/api/v1/companies/{company_id}/stock/receipts", headers=headers, json={
+        "branch_id": branch["id"], "warehouse_id": warehouse_id,
+        "product_id": product.json()["id"], "quantity": 8,
+    })
+    assert receipt.status_code == 201, receipt.text
+    return headers, company_id, branch, warehouse_id, product.json()["id"]
+
+
+def test_replayed_sale_returns_original_result_without_double_decrement():
+    headers, company_id, branch, warehouse_id, product_id = _workspace()
+    payload = {
+        "branch_id": branch["id"],
+        "warehouse_id": warehouse_id,
+        "invoice_number": f"IDEM-{uuid4().hex[:8]}",
+        "lines": [{"product_id": product_id, "quantity": 3, "unit_price_minor": 1200}],
+        "initial_payment_minor": 0,
+    }
+    headers = {**headers, "Idempotency-Key": "sale-retry-001"}
+    first = client.post(f"/api/v1/companies/{company_id}/sales", headers=headers, json=payload)
+    replay = client.post(f"/api/v1/companies/{company_id}/sales", headers=headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+    stock = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers)
+    assert stock.status_code == 200
+    assert stock.json()[0]["quantity"] == 5
+
+
+def test_idempotency_key_cannot_be_reused_for_a_different_sale_payload():
+    headers, company_id, branch, warehouse_id, product_id = _workspace()
+    headers = {**headers, "Idempotency-Key": "sale-retry-002"}
+    payload = {
+        "branch_id": branch["id"],
+        "warehouse_id": warehouse_id,
+        "invoice_number": f"IDEM-{uuid4().hex[:8]}",
+        "lines": [{"product_id": product_id, "quantity": 1, "unit_price_minor": 1200}],
+    }
+    first = client.post(f"/api/v1/companies/{company_id}/sales", headers=headers, json=payload)
+    changed = {**payload, "lines": [{"product_id": product_id, "quantity": 2, "unit_price_minor": 1200}]}
+    replay = client.post(f"/api/v1/companies/{company_id}/sales", headers=headers, json=changed)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 409
