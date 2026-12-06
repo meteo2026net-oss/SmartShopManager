@@ -86,3 +86,43 @@ void main() {
     api.close();
   });
 }
+
+
+test('revokeAllSessions calls the API before clearing the local token', () async {
+  final session = MemorySessionStore()..token = 'current-token';
+  final mock = MockClient((request) async {
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/v1/auth/revoke-sessions');
+    expect(request.headers['Authorization'], 'Bearer current-token');
+    return http.Response('', 204);
+  });
+  final api = ApiClient(
+    baseUrl: 'https://api.example.test',
+    client: mock,
+    tokenProvider: session.readAccessToken,
+  );
+  final auth = AuthRepository(api: api, sessionStore: session);
+
+  await auth.revokeAllSessions();
+
+  expect(await session.readAccessToken(), isNull);
+  api.close();
+});
+
+test('revokeAllSessions preserves local session when server rejects request', () async {
+  final session = MemorySessionStore()..token = 'current-token';
+  final mock = MockClient((request) async => http.Response(
+    jsonEncode({'detail': 'Session expired'}),
+    401,
+  ));
+  final api = ApiClient(
+    baseUrl: 'https://api.example.test',
+    client: mock,
+    tokenProvider: session.readAccessToken,
+  );
+  final auth = AuthRepository(api: api, sessionStore: session);
+
+  await expectLater(auth.revokeAllSessions(), throwsA(isA<Exception>()));
+  expect(await session.readAccessToken(), 'current-token');
+  api.close();
+});
