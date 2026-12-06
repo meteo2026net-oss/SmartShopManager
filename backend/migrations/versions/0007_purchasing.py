@@ -53,6 +53,7 @@ def upgrade():
         sa.Column("company_id", sa.String(36), nullable=False),
         sa.Column("purchase_order_id", sa.String(36), nullable=False),
         sa.Column("idempotency_key", sa.String(100), nullable=False),
+        sa.Column("payload_hash", sa.String(64), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(["company_id", "purchase_order_id"], ["purchase_orders.company_id", "purchase_orders.id"]),
         sa.UniqueConstraint("company_id", "idempotency_key", name="uq_purchase_receipt_idempotency"),
