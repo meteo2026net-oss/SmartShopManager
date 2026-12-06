@@ -174,4 +174,45 @@ void main() {
     offlineApi.close();
   });
 
+  test('FinanceRepository isolates cached account snapshots by company', () async {
+    final saved = <String, Object>{};
+    final liveApi = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async {
+        final companyId = request.url.path.split('/')[4];
+        return http.Response(
+          jsonEncode({'items': [{'id': 'account-$companyId', 'name': companyId}]}),
+          200,
+        );
+      }),
+    );
+    final liveRepository = FinanceRepository(
+      liveApi,
+      cacheWriter: (companyId, key, payload) async {
+        saved[key] = payload;
+      },
+    );
+
+    await liveRepository.accounts('company-a');
+    await liveRepository.accounts('company-b');
+    expect(saved, hasLength(2));
+    liveApi.close();
+
+    final offlineApi = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async => throw Exception('offline')),
+    );
+    final offlineRepository = FinanceRepository(
+      offlineApi,
+      cacheReader: (key) async => saved[key],
+    );
+
+    final companyA = await offlineRepository.accounts('company-a');
+    final companyB = await offlineRepository.accounts('company-b');
+
+    expect(companyA.single['id'], 'account-company-a');
+    expect(companyB.single['id'], 'account-company-b');
+    offlineApi.close();
+  });
+
 }
