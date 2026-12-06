@@ -5,7 +5,7 @@ class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
-  static const int schemaVersion = 7;
+  static const int schemaVersion = 8;
   Database? _database;
 
   Future<Database> get database async {
@@ -29,6 +29,7 @@ class AppDatabase {
         if (oldVersion < 5) await _createFinanceSchema(db);
         if (oldVersion < 6) await _upgradeSyncOutbox(db);
         if (oldVersion < 7) await _createSyncOutboxDefaultsTrigger(db);
+        if (oldVersion < 8) await _createExpenseSchema(db);
       },
     );
     _database = db;
@@ -202,6 +203,26 @@ class AppDatabase {
       await db.execute(statement);
     }
   }
+  static const List<String> _expenseStatements = [
+    '''CREATE TABLE operating_expenses_local (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      branch_id TEXT,
+      category TEXT NOT NULL,
+      description TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+      payment_method TEXT NOT NULL CHECK(payment_method IN ('cash', 'card', 'bank_transfer', 'other')),
+      created_at TEXT NOT NULL,
+      sync_state TEXT NOT NULL DEFAULT 'pending'
+    )''',
+    'CREATE INDEX idx_local_expenses_company_date ON operating_expenses_local(company_id, created_at)',
+  ];
+
+  Future<void> _createExpenseSchema(DatabaseExecutor db) async {
+    for (final statement in _expenseStatements) {
+      await db.execute(statement);
+    }
+  }
   Future<void> _upgradeSyncOutbox(DatabaseExecutor db) async {
     await db.execute("ALTER TABLE sync_outbox ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'");
     await db.execute('ALTER TABLE sync_outbox ADD COLUMN idempotency_key TEXT');
@@ -367,6 +388,7 @@ class AppDatabase {
       ..._contactStatements,
       ..._purchaseStatements,
       ..._financeStatements,
+      ..._expenseStatements,
       'CREATE INDEX idx_products_company ON products(company_id, is_active)',
       'CREATE INDEX idx_stock_product_warehouse ON stock_movements(product_id, warehouse_id)',
       'CREATE INDEX idx_sales_branch_date ON sales(branch_id, created_at)',
