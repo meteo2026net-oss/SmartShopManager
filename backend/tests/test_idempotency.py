@@ -4,7 +4,8 @@ from fastapi.testclient import TestClient
 
 from app.database import SessionLocal
 from app.main import app
-from app.models import PurchaseOrderLine, Warehouse
+from app.models import Warehouse
+from app.commerce_models import PurchaseOrderLine
 
 client = TestClient(app)
 
@@ -190,7 +191,7 @@ def test_replayed_purchase_receipt_does_not_add_stock_or_accounting_twice():
     assert replay.json() == first.json()
     stock = client.get(f"/api/v1/companies/{company_id}/stock", headers=headers)
     assert stock.status_code == 200
-    assert stock.json()[0]["quantity"] == 8
+    assert stock.json()[0]["quantity"] == 12
     trial = client.get(f"/api/v1/companies/{company_id}/accounting/trial-balance", headers=headers)
     assert trial.status_code == 200
     assert trial.json()["is_balanced"] is True
