@@ -14,6 +14,8 @@ import 'package:smart_shop_manager/features/employees/employees_screen.dart';
 import 'package:smart_shop_manager/features/commerce/remote_operations_repository.dart';
 import 'package:smart_shop_manager/features/commerce/remote_operations_screen.dart';
 import 'package:smart_shop_manager/features/finance/finance_repository.dart';
+import 'package:smart_shop_manager/features/expenses/expenses_repository.dart';
+import 'package:smart_shop_manager/features/expenses/remote_expenses_screen.dart';
 import 'package:smart_shop_manager/features/finance/remote_cash_screen.dart';
 import 'package:smart_shop_manager/features/repairs/remote_repairs_repository.dart';
 import 'package:smart_shop_manager/features/repairs/remote_repairs_screen.dart';
@@ -212,6 +214,24 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen> {
                             companyId: companyId,
                             currencyCode: currency,
                             repository: RemoteOperationsRepository(widget.api),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.receipt_long_outlined),
+                      title: const Text('المصروفات التشغيلية'),
+                      subtitle: const Text('تسجيل المصروفات وربطها بالقيود المحاسبية'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => RemoteExpensesScreen(
+                            companyId: companyId,
+                            currencyCode: currency,
+                            repository: ExpensesRepository(widget.api),
+                            loadBranches: () => WorkspaceRepository(widget.api).branches(companyId),
                           ),
                         ),
                       ),
