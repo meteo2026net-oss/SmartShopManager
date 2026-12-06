@@ -437,6 +437,57 @@ def add_invoice_payment(
     return response
 
 
+@router.get("/companies/{company_id}/sales/{invoice_id}")
+def sales_invoice_detail(
+    company_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_membership(company_id, user, db)
+    invoice = db.scalar(select(SalesInvoice).where(
+        SalesInvoice.id == invoice_id, SalesInvoice.company_id == company_id
+    ))
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    lines = db.execute(
+        select(SalesInvoiceLine, Product)
+        .join(Product, Product.id == SalesInvoiceLine.product_id)
+        .where(SalesInvoiceLine.invoice_id == invoice_id)
+        .order_by(SalesInvoiceLine.id)
+    ).all()
+    result_lines = []
+    for invoice_line, product in lines:
+        returned_quantity = db.scalar(
+            select(func.coalesce(func.sum(SalesReturnLine.quantity), 0))
+            .join(SalesReturn, SalesReturn.id == SalesReturnLine.return_id)
+            .where(SalesReturn.invoice_id == invoice_id,
+                   SalesReturnLine.invoice_line_id == invoice_line.id)
+        ) or 0
+        result_lines.append({
+            "id": str(invoice_line.id),
+            "product_id": str(invoice_line.product_id),
+            "product_name": product.name,
+            "sku": product.sku,
+            "quantity": invoice_line.quantity,
+            "returned_quantity": int(returned_quantity),
+            "returnable_quantity": invoice_line.quantity - int(returned_quantity),
+            "unit_price_minor": invoice_line.unit_price_minor,
+            "line_total_minor": invoice_line.line_total_minor,
+        })
+    return {
+        "id": str(invoice.id),
+        "invoice_number": invoice.invoice_number,
+        "customer_name": invoice.customer_name,
+        "subtotal_minor": invoice.subtotal_minor,
+        "discount_minor": invoice.discount_minor,
+        "total_minor": invoice.total_minor,
+        "paid_minor": invoice.paid_minor,
+        "status": invoice.status,
+        "lines": result_lines,
+    }
+
+
 @router.get("/companies/{company_id}/sales/{invoice_id}/returns")
 def list_sales_returns(
     company_id: uuid.UUID,
