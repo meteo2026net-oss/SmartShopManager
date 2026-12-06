@@ -29,7 +29,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this);
+    _tabs = TabController(length: 3, vsync: this);
     _future = _load();
   }
 
@@ -45,12 +45,16 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       widget.repository.products(widget.companyId),
       widget.repository.sales(widget.companyId),
       widget.repository.purchases(widget.companyId),
+      widget.repository.stock(widget.companyId),
+      widget.repository.allWarehouses(widget.companyId),
     ]);
     return _OperationsData(
       branches: values[0],
       products: values[1],
       sales: values[2],
       purchases: values[3],
+      stock: values[4],
+      warehouses: values[5],
     );
   }
 
@@ -375,6 +379,32 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         ],
       );
 
+  Widget _inventoryList(_OperationsData data) {
+    final productNames = {
+      for (final product in data.products) product['id'].toString(): product['name'].toString(),
+    };
+    final warehouseNames = {
+      for (final warehouse in data.warehouses) warehouse['id'].toString(): warehouse['name'].toString(),
+    };
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Text('أرصدة المخزون حسب المستودع', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        if (data.stock.isEmpty) const ListTile(title: Text('لا توجد حركات مخزون مسجلة')),
+        for (final row in data.stock)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.inventory_2_outlined),
+              title: Text(productNames[row['product_id'].toString()] ?? 'منتج غير معروف'),
+              subtitle: Text(warehouseNames[row['warehouse_id'].toString()] ?? 'مستودع'),
+              trailing: Text((row['quantity'] ?? 0).toString()),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Directionality(
         textDirection: TextDirection.rtl,
@@ -393,6 +423,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
               tabs: const [
                 Tab(text: 'المبيعات', icon: Icon(Icons.point_of_sale)),
                 Tab(text: 'المشتريات', icon: Icon(Icons.shopping_bag_outlined)),
+                Tab(text: 'المخزون', icon: Icon(Icons.inventory_2_outlined)),
               ],
             ),
           ),
@@ -408,7 +439,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
               final data = snapshot.data!;
               return TabBarView(
                 controller: _tabs,
-                children: [_salesList(data), _purchasesList(data)],
+                children: [_salesList(data), _purchasesList(data), _inventoryList(data)],
               );
             },
           ),
@@ -422,12 +453,16 @@ class _OperationsData {
     required this.products,
     required this.sales,
     required this.purchases,
+    required this.stock,
+    required this.warehouses,
   });
 
   final List<Map<String, dynamic>> branches;
   final List<Map<String, dynamic>> products;
   final List<Map<String, dynamic>> sales;
   final List<Map<String, dynamic>> purchases;
+  final List<Map<String, dynamic>> stock;
+  final List<Map<String, dynamic>> warehouses;
 }
 
 class _OperationDraft {
