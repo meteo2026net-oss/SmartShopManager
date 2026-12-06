@@ -66,9 +66,13 @@
 - [x] Sales invoice draft/list/post API with integer minor-unit money and fractional quantity representation
 - [x] Flutter sales invoice screen connected to the API
 - [x] PostgreSQL RLS and composite tenant references for sales invoices and lines
-- [ ] Inventory ledger and stock availability validation before invoice posting
+- [x] Cloud warehouse registry and tenant-scoped append-only stock movement ledger with derived balances, idempotency keys, and negative-stock guard
+- [ ] Link invoice posting to a selected warehouse in one atomic transaction
 - [ ] Payment allocation, receipts, refunds, and customer balances
 - [ ] Purchase orders, receiving, and supplier balances
 - [ ] Repair workflow and parts usage
 - [ ] Offline outbox, idempotency, retry, and conflict resolution
 - [ ] Production PostgreSQL RLS integration tests and hosted deployment
+
+
+- [x] Backend warehouse and stock ledger endpoints with tenant-isolation, idempotency, balance, and insufficient-stock tests (pending CI validation)
