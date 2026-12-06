@@ -13,6 +13,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: smartshop_ci
+          POSTGRES_USER: shop_ci
+          POSTGRES_PASSWORD: shop_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U shop_ci -d smartshop_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -26,6 +40,12 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Compile Python sources
         run: python -m compileall -q app migrations
+      - name: Validate all PostgreSQL migrations
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://shop_ci:shop_ci_password@localhost:5432/smartshop_ci
+          JWT_SECRET_KEY: ci-test-secret-not-for-production
+        run: alembic upgrade head
       - name: Run backend tests
         env:
           APP_ENV: test

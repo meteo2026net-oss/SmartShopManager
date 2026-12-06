@@ -1,3 +1,6 @@
+import hashlib
+import json
+
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import IntegrityError
@@ -6,8 +9,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_company_membership
-from app.models import Branch, Company, Contact, Membership, Product, Sale, SaleLine, StockMovement, User, Warehouse
-from app.schemas import BranchCreate, BranchResponse, CompanyResponse, ContactCreate, ContactResponse, LoginRequest, ProductCreate, ProductResponse, SaleCreate, SaleResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
+from app.models import Branch, CashAccount, CashTransaction, Company, Contact, Membership, Product, PurchaseLine, PurchaseOrder, PurchaseReceipt, RepairOrder, RepairPart, Sale, SaleLine, StockMovement, User, Warehouse
+from app.schemas import BranchCreate, BranchResponse, CashAccountBalanceResponse, CashAccountCreate, CashAccountResponse, CashTransactionCreate, CashTransactionResponse, CompanyResponse, ContactCreate, ContactResponse, CustomerBalanceResponse, LoginRequest, ProductCreate, ProductResponse, PurchaseCreate, PurchaseReceiveCreate, PurchaseResponse, RepairCreate, RepairResponse, RepairTransition, SupplierBalanceResponse, SaleCreate, SaleResponse, StockBalanceResponse, StockMovementCreate, StockMovementResponse, TokenResponse, UserResponse, WarehouseCreate, WarehouseResponse, WorkspaceCreate
 from app.security import create_access_token, hash_password, verify_password
 
 app = FastAPI(title="SmartShopManager API", version="0.1.0", docs_url="/docs" if settings.app_env != "production" else None)
@@ -401,3 +404,608 @@ def list_stock_balances(warehouse_id: str | None = None, scope: tuple[User, str,
         StockBalanceResponse(warehouse_id=row.warehouse_id, product_id=row.product_id, quantity_milli=row.quantity_milli)
         for row in rows
     ]
+
+
+@app.post(settings.api_v1_prefix + "/cash-accounts", response_model=CashAccountResponse, status_code=201)
+def create_cash_account(payload: CashAccountCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "cashier"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    company = db.query(Company).filter_by(id=company_id).first()
+    currency = payload.currency_code.upper()
+    if company is None or currency != company.base_currency:
+        raise HTTPException(status_code=422, detail="Cash account currency must match the company's base currency")
+    account = CashAccount(company_id=company_id, code=payload.code.strip().upper(), name=payload.name.strip(), currency_code=currency)
+    db.add(account)
+    try:
+        db.commit()
+        db.refresh(account)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Cash account code already exists in this company") from None
+    return account
+
+
+@app.get(settings.api_v1_prefix + "/cash-accounts", response_model=list[CashAccountResponse])
+def list_cash_accounts(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, _ = scope
+    return db.query(CashAccount).filter_by(company_id=company_id, is_active=True).order_by(CashAccount.name).all()
+
+
+@app.get(settings.api_v1_prefix + "/cash-accounts/balances", response_model=list[CashAccountBalanceResponse])
+def list_cash_account_balances(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    from sqlalchemy import case, func
+    _, company_id, _ = scope
+    rows = db.query(
+        CashAccount.id.label("cash_account_id"),
+        CashAccount.currency_code,
+        func.coalesce(func.sum(case(
+            (CashTransaction.direction == "in", CashTransaction.amount_minor),
+            else_=-CashTransaction.amount_minor,
+        )), 0).label("balance_minor"),
+    ).outerjoin(
+        CashTransaction,
+        (CashTransaction.company_id == CashAccount.company_id)
+        & (CashTransaction.cash_account_id == CashAccount.id),
+    ).filter(CashAccount.company_id == company_id, CashAccount.is_active.is_(True)).group_by(
+        CashAccount.id, CashAccount.currency_code
+    ).order_by(CashAccount.id).all()
+    return [
+        CashAccountBalanceResponse(
+            cash_account_id=row.cash_account_id,
+            currency_code=row.currency_code,
+            balance_minor=row.balance_minor,
+        )
+        for row in rows
+    ]
+
+
+@app.post(settings.api_v1_prefix + "/cash-transactions", response_model=CashTransactionResponse, status_code=201)
+def create_cash_transaction(payload: CashTransactionCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "cashier", "sales"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    if payload.sale_id and payload.direction != "in":
+        raise HTTPException(status_code=422, detail="A sale can only be linked to an incoming customer receipt")
+
+    if payload.idempotency_key:
+        existing = db.query(CashTransaction).filter_by(
+            company_id=company_id, idempotency_key=payload.idempotency_key
+        ).first()
+        if existing:
+            same = (
+                existing.cash_account_id == payload.cash_account_id
+                and existing.sale_id == payload.sale_id
+                and (payload.contact_id is None or existing.contact_id == payload.contact_id)
+                and existing.direction == payload.direction
+                and existing.amount_minor == payload.amount_minor
+                and existing.payment_method == payload.payment_method
+                and existing.reference == payload.reference
+            )
+            if not same:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used for a different cash transaction")
+            return existing
+
+    account = db.query(CashAccount).filter_by(
+        id=payload.cash_account_id, company_id=company_id, is_active=True
+    ).with_for_update().first()
+    if account is None:
+        raise HTTPException(status_code=422, detail="Cash account is unavailable in this company")
+
+    contact_id = payload.contact_id
+    if contact_id:
+        contact = db.query(Contact).filter_by(
+            id=contact_id, company_id=company_id, is_active=True
+        ).first()
+        if contact is None:
+            raise HTTPException(status_code=422, detail="Contact is unavailable in this company")
+
+    if payload.sale_id:
+        sale = db.query(Sale).filter_by(
+            id=payload.sale_id, company_id=company_id
+        ).with_for_update().first()
+        if sale is None or sale.status != "posted":
+            raise HTTPException(status_code=422, detail="Only posted invoices can receive payments")
+        if sale.customer_id is None:
+            raise HTTPException(status_code=422, detail="Assign a customer to the invoice before recording a receipt")
+        if contact_id and contact_id != sale.customer_id:
+            raise HTTPException(status_code=422, detail="Receipt customer does not match the invoice customer")
+        contact_id = sale.customer_id
+        from sqlalchemy import func
+        received = db.query(func.coalesce(func.sum(CashTransaction.amount_minor), 0)).filter_by(
+            company_id=company_id, sale_id=sale.id, direction="in"
+        ).scalar() or 0
+        due = sale.total_minor - int(received)
+        if payload.amount_minor > due:
+            raise HTTPException(status_code=409, detail=f"Receipt exceeds invoice balance of {due} minor units")
+
+    if payload.direction == "out":
+        from sqlalchemy import case, func
+        current_balance = db.query(func.coalesce(func.sum(case(
+            (CashTransaction.direction == "in", CashTransaction.amount_minor),
+            else_=-CashTransaction.amount_minor,
+        )), 0)).filter_by(company_id=company_id, cash_account_id=account.id).scalar() or 0
+        if int(current_balance) < payload.amount_minor:
+            raise HTTPException(status_code=409, detail=f"Insufficient cash balance: available {int(current_balance)} minor units")
+
+    transaction = CashTransaction(
+        company_id=company_id,
+        cash_account_id=account.id,
+        sale_id=payload.sale_id,
+        contact_id=contact_id,
+        direction=payload.direction,
+        amount_minor=payload.amount_minor,
+        payment_method=payload.payment_method,
+        reference=payload.reference,
+        idempotency_key=payload.idempotency_key,
+        notes=payload.notes,
+    )
+    db.add(transaction)
+    try:
+        db.commit()
+        db.refresh(transaction)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Duplicate or conflicting cash transaction") from None
+    return transaction
+
+
+@app.get(settings.api_v1_prefix + "/cash-transactions", response_model=list[CashTransactionResponse])
+def list_cash_transactions(
+    cash_account_id: str | None = None,
+    sale_id: str | None = None,
+    limit: int = 100,
+    scope: tuple[User, str, str] = Depends(require_company_membership),
+    db: Session = Depends(get_db),
+):
+    _, company_id, _ = scope
+    query = db.query(CashTransaction).filter(CashTransaction.company_id == company_id)
+    if cash_account_id:
+        query = query.filter(CashTransaction.cash_account_id == cash_account_id)
+    if sale_id:
+        query = query.filter(CashTransaction.sale_id == sale_id)
+    return query.order_by(CashTransaction.created_at.desc()).limit(max(1, min(limit, 200))).all()
+
+
+@app.get(settings.api_v1_prefix + "/customer-balances", response_model=list[CustomerBalanceResponse])
+def list_customer_balances(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    from sqlalchemy import func
+    _, company_id, _ = scope
+    customers = db.query(Contact).filter(
+        Contact.company_id == company_id,
+        Contact.is_active.is_(True),
+        Contact.contact_type.in_(["customer", "both"]),
+    ).order_by(Contact.name).all()
+    invoiced = dict(
+        db.query(Sale.customer_id, func.coalesce(func.sum(Sale.total_minor), 0))
+        .filter(Sale.company_id == company_id, Sale.status == "posted", Sale.customer_id.is_not(None))
+        .group_by(Sale.customer_id).all()
+    )
+    received = dict(
+        db.query(CashTransaction.contact_id, func.coalesce(func.sum(CashTransaction.amount_minor), 0))
+        .filter(
+            CashTransaction.company_id == company_id,
+            CashTransaction.direction == "in",
+            CashTransaction.contact_id.is_not(None),
+        ).group_by(CashTransaction.contact_id).all()
+    )
+    return [
+        CustomerBalanceResponse(
+            contact_id=customer.id,
+            customer_name=customer.name,
+            invoiced_minor=int(invoiced.get(customer.id, 0)),
+            received_minor=int(received.get(customer.id, 0)),
+            balance_minor=int(invoiced.get(customer.id, 0)) - int(received.get(customer.id, 0)),
+        )
+        for customer in customers
+    ]
+
+
+@app.post(settings.api_v1_prefix + "/purchases", response_model=PurchaseResponse, status_code=201)
+def create_purchase(payload: PurchaseCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "inventory", "purchasing"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    supplier = db.query(Contact).filter_by(
+        id=payload.supplier_id, company_id=company_id, is_active=True
+    ).first()
+    if supplier is None or supplier.contact_type not in {"supplier", "both"}:
+        raise HTTPException(status_code=422, detail="Supplier does not belong to this company or is inactive")
+    warehouse = db.query(Warehouse).filter_by(
+        id=payload.warehouse_id, company_id=company_id, is_active=True
+    ).first()
+    if warehouse is None:
+        raise HTTPException(status_code=422, detail="Warehouse is unavailable in this company")
+    product_ids = {line.product_id for line in payload.lines}
+    products = db.query(Product).filter(
+        Product.company_id == company_id,
+        Product.id.in_(product_ids),
+        Product.is_active.is_(True),
+    ).all()
+    product_by_id = {product.id: product for product in products}
+    if len(product_by_id) != len(product_ids):
+        raise HTTPException(status_code=422, detail="One or more purchase products are unavailable")
+    subtotal = 0
+    line_values = []
+    for line in payload.lines:
+        product = product_by_id[line.product_id]
+        cost = product.cost_price_minor if line.unit_cost_minor is None else line.unit_cost_minor
+        line_total = (line.quantity_ordered_milli * cost + 500) // 1000
+        subtotal += line_total
+        line_values.append({
+            "product_id": product.id,
+            "description": product.name,
+            "quantity_ordered_milli": line.quantity_ordered_milli,
+            "quantity_received_milli": 0,
+            "unit_cost_minor": cost,
+            "line_total_minor": line_total,
+        })
+    order = PurchaseOrder(
+        company_id=company_id,
+        order_number=payload.order_number.strip(),
+        supplier_id=supplier.id,
+        warehouse_id=warehouse.id,
+        status="ordered",
+        subtotal_minor=subtotal,
+        notes=payload.notes,
+    )
+    db.add(order)
+    db.flush()
+    for values in line_values:
+        db.add(PurchaseLine(company_id=company_id, purchase_order_id=order.id, **values))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Purchase order number already exists in this company") from None
+    db.refresh(order)
+    order.lines = db.query(PurchaseLine).filter_by(company_id=company_id, purchase_order_id=order.id).all()
+    return order
+
+
+@app.get(settings.api_v1_prefix + "/purchases", response_model=list[PurchaseResponse])
+def list_purchases(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, _ = scope
+    orders = db.query(PurchaseOrder).filter_by(company_id=company_id).order_by(
+        PurchaseOrder.created_at.desc()
+    ).limit(200).all()
+    for order in orders:
+        order.lines = db.query(PurchaseLine).filter_by(
+            company_id=company_id, purchase_order_id=order.id
+        ).all()
+    return orders
+
+
+@app.post(settings.api_v1_prefix + "/purchases/{purchase_id}/receive", response_model=PurchaseResponse)
+def receive_purchase(
+    purchase_id: str,
+    payload: PurchaseReceiveCreate,
+    scope: tuple[User, str, str] = Depends(require_company_membership),
+    db: Session = Depends(get_db),
+):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "inventory", "purchasing"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    canonical_lines = sorted(
+        [{"purchase_line_id": line.purchase_line_id, "quantity_milli": line.quantity_milli} for line in payload.lines],
+        key=lambda item: item["purchase_line_id"],
+    )
+    if len({line["purchase_line_id"] for line in canonical_lines}) != len(canonical_lines):
+        raise HTTPException(status_code=422, detail="A purchase line may appear only once per receipt")
+    payload_hash = hashlib.sha256(json.dumps(canonical_lines, sort_keys=True).encode("utf-8")).hexdigest()
+    existing_receipt = db.query(PurchaseReceipt).filter_by(
+        company_id=company_id, idempotency_key=payload.idempotency_key
+    ).first()
+    if existing_receipt:
+        if existing_receipt.purchase_order_id != purchase_id or existing_receipt.payload_hash != payload_hash:
+            raise HTTPException(status_code=409, detail="Receiving idempotency key was used for a different request")
+        existing_order = db.query(PurchaseOrder).filter_by(id=purchase_id, company_id=company_id).first()
+        if existing_order is None:
+            raise HTTPException(status_code=404, detail="Purchase order not found")
+        existing_order.lines = db.query(PurchaseLine).filter_by(
+            company_id=company_id, purchase_order_id=existing_order.id
+        ).all()
+        return existing_order
+
+    order = db.query(PurchaseOrder).filter_by(
+        id=purchase_id, company_id=company_id
+    ).with_for_update().first()
+    if order is None:
+        raise HTTPException(status_code=404, detail="Purchase order not found")
+    if order.status in {"received", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Purchase order cannot receive more items")
+    # Recheck after locking the order to make concurrent retries idempotent.
+    existing_receipt = db.query(PurchaseReceipt).filter_by(
+        company_id=company_id, idempotency_key=payload.idempotency_key
+    ).first()
+    if existing_receipt:
+        if existing_receipt.purchase_order_id != purchase_id or existing_receipt.payload_hash != payload_hash:
+            raise HTTPException(status_code=409, detail="Receiving idempotency key was used for a different request")
+        order.lines = db.query(PurchaseLine).filter_by(
+            company_id=company_id, purchase_order_id=order.id
+        ).all()
+        return order
+    line_ids = [item["purchase_line_id"] for item in canonical_lines]
+    lines = db.query(PurchaseLine).filter(
+        PurchaseLine.company_id == company_id,
+        PurchaseLine.purchase_order_id == order.id,
+        PurchaseLine.id.in_(line_ids),
+    ).order_by(PurchaseLine.product_id, PurchaseLine.id).all()
+    line_by_id = {line.id: line for line in lines}
+    if len(line_by_id) != len(line_ids):
+        raise HTTPException(status_code=422, detail="One or more purchase lines do not belong to this order")
+    for item in canonical_lines:
+        line = line_by_id[item["purchase_line_id"]]
+        if line.quantity_received_milli + item["quantity_milli"] > line.quantity_ordered_milli:
+            raise HTTPException(status_code=409, detail=f"Received quantity exceeds ordered quantity for {line.description}")
+
+    product_ids = sorted({line.product_id for line in lines})
+    locked_products = db.query(Product).filter(
+        Product.company_id == company_id, Product.id.in_(product_ids)
+    ).order_by(Product.id).with_for_update().all()
+    if len(locked_products) != len(product_ids):
+        raise HTTPException(status_code=409, detail="One or more products are unavailable")
+
+    receipt = PurchaseReceipt(
+        company_id=company_id,
+        purchase_order_id=order.id,
+        idempotency_key=payload.idempotency_key,
+        payload_hash=payload_hash,
+    )
+    db.add(receipt)
+    db.flush()
+    for item in canonical_lines:
+        line = line_by_id[item["purchase_line_id"]]
+        quantity = item["quantity_milli"]
+        line.quantity_received_milli += quantity
+        db.add(StockMovement(
+            company_id=company_id,
+            warehouse_id=order.warehouse_id,
+            product_id=line.product_id,
+            quantity_delta_milli=quantity,
+            movement_type="receipt",
+            reference=order.order_number,
+            idempotency_key=f"purchase-receipt:{receipt.id}:{line.id}",
+            notes="Automatic stock receipt from purchase order",
+        ))
+    fully_received = all(
+        line.quantity_received_milli == line.quantity_ordered_milli for line in
+        db.query(PurchaseLine).filter_by(company_id=company_id, purchase_order_id=order.id).all()
+    )
+    order.status = "received" if fully_received else "partial"
+    if fully_received:
+        from app.models import utc_now
+        order.received_at = utc_now()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Purchase receipt conflicted with another operation") from None
+    db.refresh(order)
+    order.lines = db.query(PurchaseLine).filter_by(
+        company_id=company_id, purchase_order_id=order.id
+    ).all()
+    return order
+
+
+@app.get(settings.api_v1_prefix + "/supplier-balances", response_model=list[SupplierBalanceResponse])
+def list_supplier_balances(scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    from sqlalchemy import func
+    _, company_id, _ = scope
+    suppliers = db.query(Contact).filter(
+        Contact.company_id == company_id,
+        Contact.is_active.is_(True),
+        Contact.contact_type.in_(["supplier", "both"]),
+    ).order_by(Contact.name).all()
+    received_cost: dict[str, int] = {}
+    received_lines = db.query(PurchaseOrder.supplier_id, PurchaseLine).join(
+        PurchaseLine,
+        (PurchaseLine.company_id == PurchaseOrder.company_id)
+        & (PurchaseLine.purchase_order_id == PurchaseOrder.id),
+    ).filter(
+        PurchaseOrder.company_id == company_id,
+        PurchaseOrder.status.in_(["partial", "received"]),
+    ).all()
+    for supplier_id, line in received_lines:
+        amount = (line.quantity_received_milli * line.unit_cost_minor + 500) // 1000
+        received_cost[supplier_id] = received_cost.get(supplier_id, 0) + amount
+    paid = dict(
+        db.query(CashTransaction.contact_id, func.coalesce(func.sum(CashTransaction.amount_minor), 0))
+        .filter(
+            CashTransaction.company_id == company_id,
+            CashTransaction.direction == "out",
+            CashTransaction.contact_id.is_not(None),
+        ).group_by(CashTransaction.contact_id).all()
+    )
+    return [
+        SupplierBalanceResponse(
+            contact_id=supplier.id,
+            supplier_name=supplier.name,
+            received_cost_minor=received_cost.get(supplier.id, 0),
+            paid_minor=int(paid.get(supplier.id, 0)),
+            balance_minor=received_cost.get(supplier.id, 0) - int(paid.get(supplier.id, 0)),
+        )
+        for supplier in suppliers
+    ]
+
+
+@app.post(settings.api_v1_prefix + "/repairs", response_model=RepairResponse, status_code=201)
+def create_repair(payload: RepairCreate, scope: tuple[User, str, str] = Depends(require_company_membership), db: Session = Depends(get_db)):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "technician", "repair"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    if payload.customer_id:
+        customer = db.query(Contact).filter_by(
+            id=payload.customer_id, company_id=company_id, is_active=True
+        ).first()
+        if customer is None or customer.contact_type not in {"customer", "both"}:
+            raise HTTPException(status_code=422, detail="Customer is unavailable in this company")
+    if payload.branch_id and db.query(Branch).filter_by(
+        id=payload.branch_id, company_id=company_id
+    ).first() is None:
+        raise HTTPException(status_code=422, detail="Branch does not belong to this company")
+    warehouse = db.query(Warehouse).filter_by(
+        id=payload.warehouse_id, company_id=company_id, is_active=True
+    ).first()
+    if warehouse is None:
+        raise HTTPException(status_code=422, detail="Warehouse is unavailable in this company")
+    product_ids = {part.product_id for part in payload.parts}
+    products = db.query(Product).filter(
+        Product.company_id == company_id,
+        Product.id.in_(product_ids),
+        Product.is_active.is_(True),
+    ).all() if product_ids else []
+    product_by_id = {product.id: product for product in products}
+    if len(product_by_id) != len(product_ids):
+        raise HTTPException(status_code=422, detail="One or more repair parts are unavailable")
+    part_values = []
+    for part in payload.parts:
+        product = product_by_id[part.product_id]
+        price = product.unit_price_minor if part.unit_price_minor is None else part.unit_price_minor
+        part_values.append({
+            "product_id": product.id,
+            "description": product.name,
+            "quantity_milli": part.quantity_milli,
+            "unit_price_minor": price,
+            "line_total_minor": (part.quantity_milli * price + 500) // 1000,
+        })
+    repair = RepairOrder(
+        company_id=company_id,
+        ticket_number=payload.ticket_number.strip(),
+        customer_id=payload.customer_id,
+        branch_id=payload.branch_id,
+        warehouse_id=payload.warehouse_id,
+        device_type=payload.device_type.strip(),
+        brand=payload.brand,
+        model=payload.model,
+        serial_number=payload.serial_number,
+        imei=payload.imei,
+        issue_description=payload.issue_description.strip(),
+        status="received",
+        estimated_cost_minor=payload.estimated_cost_minor,
+        notes=payload.notes,
+    )
+    db.add(repair)
+    db.flush()
+    for values in part_values:
+        db.add(RepairPart(company_id=company_id, repair_order_id=repair.id, **values))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Ticket number or IMEI already exists in this company") from None
+    db.refresh(repair)
+    repair.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=repair.id).all()
+    return repair
+
+
+@app.get(settings.api_v1_prefix + "/repairs", response_model=list[RepairResponse])
+def list_repairs(
+    status_filter: str | None = None,
+    scope: tuple[User, str, str] = Depends(require_company_membership),
+    db: Session = Depends(get_db),
+):
+    _, company_id, _ = scope
+    query = db.query(RepairOrder).filter(RepairOrder.company_id == company_id)
+    if status_filter:
+        allowed = {"received", "diagnosing", "waiting_parts", "in_progress", "completed", "delivered", "cancelled"}
+        if status_filter not in allowed:
+            raise HTTPException(status_code=422, detail="Invalid repair status")
+        query = query.filter(RepairOrder.status == status_filter)
+    orders = query.order_by(RepairOrder.created_at.desc()).limit(200).all()
+    for order in orders:
+        order.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=order.id).all()
+    return orders
+
+
+@app.post(settings.api_v1_prefix + "/repairs/{repair_id}/transition", response_model=RepairResponse)
+def transition_repair(
+    repair_id: str,
+    payload: RepairTransition,
+    scope: tuple[User, str, str] = Depends(require_company_membership),
+    db: Session = Depends(get_db),
+):
+    _, company_id, role = scope
+    if role not in {"owner", "admin", "manager", "technician", "repair"}:
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    repair = db.query(RepairOrder).filter_by(
+        id=repair_id, company_id=company_id
+    ).with_for_update().first()
+    if repair is None:
+        raise HTTPException(status_code=404, detail="Repair ticket not found")
+
+    transitions = {
+        "received": {"diagnosing", "cancelled"},
+        "diagnosing": {"waiting_parts", "in_progress", "cancelled"},
+        "waiting_parts": {"in_progress", "cancelled"},
+        "in_progress": {"completed", "cancelled"},
+        "completed": {"delivered"},
+        "delivered": set(),
+        "cancelled": set(),
+    }
+    if payload.status not in transitions[repair.status]:
+        raise HTTPException(status_code=409, detail=f"Invalid repair transition: {repair.status} -> {payload.status}")
+
+    if payload.status == "completed":
+        warehouse = db.query(Warehouse).filter_by(
+            id=repair.warehouse_id, company_id=company_id, is_active=True
+        ).first()
+        if warehouse is None:
+            raise HTTPException(status_code=409, detail="Repair parts warehouse is unavailable")
+        parts = db.query(RepairPart).filter_by(
+            company_id=company_id, repair_order_id=repair.id
+        ).order_by(RepairPart.product_id, RepairPart.id).all()
+        requested: dict[str, int] = {}
+        for part in parts:
+            requested[part.product_id] = requested.get(part.product_id, 0) + part.quantity_milli
+        product_ids = sorted(requested)
+        locked_products = db.query(Product).filter(
+            Product.company_id == company_id,
+            Product.id.in_(product_ids),
+            Product.is_active.is_(True),
+        ).order_by(Product.id).with_for_update().all() if product_ids else []
+        if len(locked_products) != len(product_ids):
+            raise HTTPException(status_code=409, detail="One or more repair parts are no longer available")
+        from sqlalchemy import func
+        balances = dict(
+            db.query(StockMovement.product_id, func.coalesce(func.sum(StockMovement.quantity_delta_milli), 0))
+            .filter(
+                StockMovement.company_id == company_id,
+                StockMovement.warehouse_id == repair.warehouse_id,
+                StockMovement.product_id.in_(product_ids),
+            )
+            .group_by(StockMovement.product_id).all()
+        ) if product_ids else {}
+        for product_id, required in requested.items():
+            available = int(balances.get(product_id, 0))
+            if available < required:
+                raise HTTPException(status_code=409, detail=f"Insufficient stock for repair part {product_id}")
+        for part in parts:
+            db.add(StockMovement(
+                company_id=company_id,
+                warehouse_id=repair.warehouse_id,
+                product_id=part.product_id,
+                quantity_delta_milli=-part.quantity_milli,
+                movement_type="issue",
+                reference=repair.ticket_number,
+                idempotency_key=f"repair-complete:{repair.id}:{part.id}",
+                notes="Automatic spare-part issue on repair completion",
+            ))
+        from app.models import utc_now
+        repair.completed_at = utc_now()
+    if payload.diagnosis is not None:
+        repair.diagnosis = payload.diagnosis
+    if payload.final_cost_minor is not None:
+        repair.final_cost_minor = payload.final_cost_minor
+    if payload.status == "delivered":
+        from app.models import utc_now
+        repair.delivered_at = utc_now()
+    repair.status = payload.status
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Repair transition conflicted with an inventory operation") from None
+    db.refresh(repair)
+    repair.parts = db.query(RepairPart).filter_by(company_id=company_id, repair_order_id=repair.id).all()
+    return repair

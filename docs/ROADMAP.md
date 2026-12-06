@@ -80,3 +80,13 @@
 - [x] Flutter inventory screen connected to warehouse, balance, and movement APIs
 - [x] Flutter sales flow selects a warehouse for invoice posting
 - [ ] Payment receipts, cash accounts, customer balances, and returns workflow
+
+- [x] Cash accounts, incoming/outgoing transaction ledger, customer receipts, and derived account/customer balances
+- [ ] Supplier balances and purchase-order settlement
+- [ ] Returns, refunds, and cash reversal workflow
+
+- [x] Supplier purchase orders with partial/full receiving and atomic stock ledger integration
+- [ ] Supplier balances and purchase invoice settlement
+
+- [x] Repair tickets with lifecycle transitions and atomic spare-part stock consumption
+- [ ] Repair labor billing, warranty claims, and service history attachments

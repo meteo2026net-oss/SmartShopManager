@@ -78,3 +78,57 @@ All routes require a bearer token and `X-Company-ID`. Membership is checked on e
 Sales drafts may include `warehouse_id`. Posting requires an active warehouse in the same company, locks the invoice and its product rows, verifies all requested quantities against that warehouse's ledger balance, then writes all issue movements and marks the invoice posted in one database transaction. An insufficient balance rejects the posting without changing the invoice or inventory. Movement references and idempotency keys are generated from the invoice and line identifiers. The API also exposes `GET /api/v1/inventory/movements` for movement history. Existing drafts without a warehouse remain drafts and must be assigned a warehouse before they can be posted.
 
 Migration `0005_sale_warehouse` adds the optional warehouse reference to sales; newly created Flutter invoices select a warehouse before creation.
+
+
+## Cash accounts and customer payments
+
+- `POST /api/v1/cash-accounts` creates a cash/bank account. Its currency must match the company's base currency.
+- `GET /api/v1/cash-accounts` lists active accounts; `GET /api/v1/cash-accounts/balances` derives each balance from the cash transaction ledger.
+- `POST /api/v1/cash-transactions` records a positive amount as incoming (`in`) or outgoing (`out`). Payment methods are cash, card, bank, or other. Company-scoped idempotency keys protect retries.
+- An incoming transaction linked to a sale must reference a posted invoice with a customer. The sale row is locked and the receipt is rejected if it exceeds the outstanding invoice amount. Invoice receipts inherit the invoice customer. Outgoing transactions lock the cash account and are rejected if they exceed its available balance.
+- `GET /api/v1/cash-transactions` returns recent history and can be filtered by account or invoice.
+- `GET /api/v1/customer-balances` derives posted invoice totals, received amounts, and remaining customer balances.
+- Migration `0006_cash_ledger` adds cash accounts and a tenant-isolated transaction ledger with PostgreSQL RLS.
+
+
+## Purchase orders and receiving
+
+- `POST /api/v1/purchases` creates a supplier purchase order for a selected warehouse and one or more products. Unit cost defaults to the product's cost price unless explicitly supplied.
+- `GET /api/v1/purchases` lists orders with ordered and received quantities.
+- `POST /api/v1/purchases/{purchase_id}/receive` accepts partial or full quantities, records an idempotent purchase receipt, updates received quantities, and appends positive stock movements in one transaction.
+- Receipt idempotency keys are company-scoped and bound to a canonical request hash; reusing a key with different lines or quantities is rejected.
+- Orders move from `ordered` to `partial` and then `received`; over-receiving is rejected. Stock and purchase-line quantities commit together.
+- Migration `0007_purchasing` adds purchase orders, lines, and receipt records with PostgreSQL RLS.
+
+
+Supplier payables are derived by `GET /api/v1/supplier-balances`: received purchase quantities at their recorded unit costs, less outgoing cash transactions linked to each supplier contact. To record a supplier payment, create an outgoing `cash-transactions` entry with that supplier's `contact_id`.
+
+
+## Repair work orders
+
+- `POST /api/v1/repairs` opens a repair ticket with optional customer, branch, device details, IMEI, issue description, and spare parts.
+- `GET /api/v1/repairs` lists company-scoped tickets; an optional `status_filter` narrows the result.
+- `POST /api/v1/repairs/{repair_id}/transition` applies an allowed lifecycle transition: received → diagnosing → in progress → completed → delivered, with waiting-parts and cancellation paths.
+- Completing a repair locks the ticket and affected products, checks spare-part stock in the selected warehouse, then records all part issues and completion status in one transaction. Insufficient stock leaves the ticket in progress.
+- IMEI and ticket numbers are unique within a company. Migration `0008_repairs` adds repair tickets and parts with PostgreSQL RLS.
+
+
+## Repair work orders
+
+- `POST /api/v1/repairs` opens a repair ticket with optional customer, branch, device details, IMEI, issue description, and spare parts.
+- `GET /api/v1/repairs` lists company-scoped tickets; an optional `status_filter` narrows the result.
+- `POST /api/v1/repairs/{repair_id}/transition` applies an allowed lifecycle transition: received → diagnosing → in progress → completed → delivered, with waiting-parts and cancellation paths.
+- Completing a repair locks the ticket and affected products, checks spare-part stock in the selected warehouse, then records all part issues and completion status in one transaction. Insufficient stock leaves the ticket in progress.
+- IMEI and ticket numbers are unique within a company. Migration `0008_repairs` adds repair tickets and parts with PostgreSQL RLS.
+
+
+## Production container deployment
+
+1. On the server, copy `.env.production.example` to `.env.production`; use distinct, randomly generated database and JWT secrets. Keep the filled file out of Git.
+2. Set `DATABASE_URL` to the internal Compose hostname `db` and ensure its password matches `POSTGRES_PASSWORD`. Use URL-safe characters or percent-encode reserved characters.
+3. Set `CORS_ORIGINS` to the actual HTTPS frontend origin(s).
+4. Start with `docker compose -f docker-compose.production.yml --env-file .env.production up -d --build`.
+5. Put a TLS reverse proxy in front of the API and expose only HTTPS publicly. PostgreSQL is private to the Compose network; the API binds to loopback by default.
+6. Verify `/health/live` and `/health/ready`, then test workspace registration, company isolation, and database migrations before connecting production users.
+
+The production Compose file deliberately requires secrets and an explicit CORS origin; it does not supply production credentials or create a cloud host. Back up PostgreSQL and test restores before enabling real business data.
