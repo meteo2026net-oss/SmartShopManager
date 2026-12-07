@@ -113,6 +113,25 @@ def test_report_summary_aggregates_company_commerce_and_branch_data():
     assert branch_report.status_code == 200, branch_report.text
     assert branch_report.json() == company_data
 
+    future_day = (date.today() + timedelta(days=1)).isoformat()
+    future_report = client.get(
+        f"/api/v1/companies/{company_id}/reports/summary",
+        params={"date_from": future_day, "date_to": future_day},
+        headers=headers,
+    )
+    assert future_report.status_code == 200, future_report.text
+    assert future_report.json()["sales_count"] == 0
+    assert future_report.json()["expenses_count"] == 0
+    assert future_report.json()["purchase_orders_count"] == 0
+    assert future_report.json()["stock_units_net"] == 0
+
+    invalid_range = client.get(
+        f"/api/v1/companies/{company_id}/reports/summary",
+        params={"date_from": future_day, "date_to": date.today().isoformat()},
+        headers=headers,
+    )
+    assert invalid_range.status_code == 422
+
 
 def test_report_summary_rejects_unknown_branch_and_other_company_member():
     owner_headers, company_id, _, _, _ = create_workspace()
