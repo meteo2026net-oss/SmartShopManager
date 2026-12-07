@@ -25,6 +25,8 @@ class _AuthScreenState extends State<AuthScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _company = TextEditingController();
+  String _organizationType = 'company';
+  String _businessActivity = 'general';
   bool _registerMode = false;
   bool _busy = false;
   bool _obscurePassword = true;
@@ -55,6 +57,8 @@ class _AuthScreenState extends State<AuthScreen> {
           email: _email.text,
           password: _password.text,
           companyName: _company.text,
+          organizationType: _organizationType,
+          businessActivity: _businessActivity,
         );
       } else {
         await widget.auth.login(
@@ -128,6 +132,37 @@ class _AuthScreenState extends State<AuthScreen> {
                               labelText: 'اسم المتجر أو الشركة',
                               border: OutlineInputBorder(),
                             ),
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: _organizationType,
+                            decoration: const InputDecoration(labelText: 'نوع الجهة', border: OutlineInputBorder()),
+                            items: const [
+                              DropdownMenuItem(value: 'company', child: Text('شركة أو مؤسسة')),
+                              DropdownMenuItem(value: 'store', child: Text('متجر أو محل تجاري')),
+                              DropdownMenuItem(value: 'center', child: Text('مركز أو منشأة خدمية')),
+                              DropdownMenuItem(value: 'institution', child: Text('جهة تعليمية')),
+                              DropdownMenuItem(value: 'clinic', child: Text('عيادة أو مركز صحي')),
+                              DropdownMenuItem(value: 'other', child: Text('نشاط آخر')),
+                            ],
+                            onChanged: (value) { if (value != null) setState(() => _organizationType = value); },
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: _businessActivity,
+                            decoration: const InputDecoration(labelText: 'النشاط الرئيسي', border: OutlineInputBorder()),
+                            items: const [
+                              DropdownMenuItem(value: 'general', child: Text('تجارة عامة')),
+                              DropdownMenuItem(value: 'retail', child: Text('بيع بالتجزئة')),
+                              DropdownMenuItem(value: 'wholesale', child: Text('بيع بالجملة')),
+                              DropdownMenuItem(value: 'distribution', child: Text('توزيع ومستودعات')),
+                              DropdownMenuItem(value: 'services', child: Text('خدمات')),
+                              DropdownMenuItem(value: 'manufacturing', child: Text('تصنيع وإنتاج')),
+                              DropdownMenuItem(value: 'education', child: Text('تعليم وتدريب')),
+                              DropdownMenuItem(value: 'healthcare', child: Text('رعاية صحية')),
+                              DropdownMenuItem(value: 'repairs', child: Text('صيانة وإصلاح')),
+                            ],
+                            onChanged: (value) { if (value != null) setState(() => _businessActivity = value); },
                           ),
                           const SizedBox(height: 12),
                         ],
