@@ -26,6 +26,11 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     with SingleTickerProviderStateMixin {
   late Future<_OperationsData> _future;
   late final TabController _tabs;
+  static const int _movementPageSize = 50;
+  final List<Map<String, dynamic>> _movementRows = [];
+  int _movementOffset = 0;
+  bool _hasMoreMovements = true;
+  bool _loadingMoreMovements = false;
 
   @override
   void initState() {
@@ -48,9 +53,19 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       widget.repository.purchases(widget.companyId),
       widget.repository.stock(widget.companyId),
       widget.repository.allWarehouses(widget.companyId),
-      widget.repository.stockMovements(widget.companyId),
+      widget.repository.stockMovements(
+        widget.companyId,
+        limit: _movementPageSize,
+        offset: 0,
+      ),
       widget.repository.pendingPaymentTotals(widget.companyId),
     ]);
+    final movements = (values[6] as List).cast<Map<String, dynamic>>();
+    _movementRows
+      ..clear()
+      ..addAll(movements);
+    _movementOffset = movements.length;
+    _hasMoreMovements = movements.length == _movementPageSize;
     return _OperationsData(
       branches: (values[0] as List).cast<Map<String, dynamic>>(),
       products: (values[1] as List).cast<Map<String, dynamic>>(),
@@ -63,7 +78,40 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     );
   }
 
-  void _refresh() => setState(() => _future = _load());
+  void _refresh() {
+    setState(() {
+      _movementOffset = 0;
+      _hasMoreMovements = true;
+      _loadingMoreMovements = false;
+      _movementRows.clear();
+      _future = _load();
+    });
+  }
+
+  Future<void> _loadMoreMovements() async {
+    if (_loadingMoreMovements || !_hasMoreMovements) return;
+    setState(() => _loadingMoreMovements = true);
+    try {
+      final next = await widget.repository.stockMovements(
+        widget.companyId,
+        limit: _movementPageSize,
+        offset: _movementOffset,
+      );
+      if (!mounted) return;
+      setState(() {
+        _movementRows.addAll(next);
+        _movementOffset += next.length;
+        _hasMoreMovements = next.length == _movementPageSize;
+        _loadingMoreMovements = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loadingMoreMovements = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تحميل المزيد من الحركات: ' + error.toString())),
+      );
+    }
+  }
 
   String _money(dynamic minor) => NumberFormat.currency(name: widget.currencyCode)
       .format((minor as num? ?? 0).toDouble() / 100);
@@ -1013,8 +1061,8 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         const SizedBox(height: 20),
         Text('سجل حركات المخزون', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
-        if (data.movements.isEmpty) const ListTile(title: Text('لا توجد حركات مسجلة بعد')),
-        for (final movement in data.movements)
+        if (_movementRows.isEmpty && !_hasMoreMovements) const ListTile(title: Text('لا توجد حركات مسجلة بعد')),
+        for (final movement in _movementRows)
           Card(
             child: ListTile(
               leading: Icon(
@@ -1037,6 +1085,23 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
                 ((movement['quantity_delta'] as num?)?.toInt() ?? 0) > 0
                     ? '+' + movement['quantity_delta'].toString()
                     : movement['quantity_delta'].toString(),
+              ),
+            ),
+          ),
+        if (_hasMoreMovements || _loadingMoreMovements)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Center(
+              child: OutlinedButton.icon(
+                onPressed: _loadingMoreMovements ? null : _loadMoreMovements,
+                icon: _loadingMoreMovements
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.expand_more),
+                label: Text(_loadingMoreMovements ? 'جارٍ تحميل الحركات...' : 'تحميل المزيد من الحركات'),
               ),
             ),
           ),
