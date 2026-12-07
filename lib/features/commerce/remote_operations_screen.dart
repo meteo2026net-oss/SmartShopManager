@@ -81,7 +81,6 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       purchases: (values[3] as List).cast<Map<String, dynamic>>(),
       stock: (values[4] as List).cast<Map<String, dynamic>>(),
       warehouses: (values[5] as List).cast<Map<String, dynamic>>(),
-      movements: (values[6] as List).cast<Map<String, dynamic>>(),
       pendingPaymentTotals: (values[7] as Map).cast<String, int>(),
     );
   }
@@ -1240,7 +1239,6 @@ class _OperationsData {
     required this.purchases,
     required this.stock,
     required this.warehouses,
-    required this.movements,
     required this.pendingPaymentTotals,
   });
 
@@ -1250,7 +1248,6 @@ class _OperationsData {
   final List<Map<String, dynamic>> purchases;
   final List<Map<String, dynamic>> stock;
   final List<Map<String, dynamic>> warehouses;
-  final List<Map<String, dynamic>> movements;
   final Map<String, int> pendingPaymentTotals;
 }
 
