@@ -26,6 +26,8 @@ class AuthRepository {
     required String password,
     required String companyName,
     String baseCurrency = 'GBP',
+    String organizationType = 'company',
+    String businessActivity = 'general',
   }) async {
     final result = await _api.post(
       '/api/v1/auth/register',
@@ -35,6 +37,8 @@ class AuthRepository {
         'password': password,
         'company_name': companyName.trim(),
         'base_currency': baseCurrency.toUpperCase(),
+        'organization_type': organizationType,
+        'business_activity': businessActivity,
       },
     );
     await _saveToken(result);
