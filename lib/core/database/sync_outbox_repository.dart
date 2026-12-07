@@ -276,8 +276,8 @@ class SyncOutboxRepository {
     }
     final db = await _database.database;
     final rows = await db.rawQuery(
-      'SELECT state, COUNT(*) AS total FROM sync_outbox '
-      'WHERE company_id = ? GROUP BY state',
+      'SELECT state, entity_type, COUNT(*) AS total FROM sync_outbox '
+      'WHERE company_id = ? GROUP BY state, entity_type',
       [companyId],
     );
     final summary = <String, int>{
@@ -289,9 +289,14 @@ class SyncOutboxRepository {
     };
     for (final row in rows) {
       final state = row['state'] as String?;
+      final entityType = row['entity_type'] as String?;
       final total = row['total'] as int? ?? 0;
-      if (state != null && summary.containsKey(state)) {
-        summary[state] = total;
+      if (state == 'dead' && entityType != null && entityType.isNotEmpty) {
+        // Expose only safe aggregate metadata, never payloads or error text.
+        summary.update('dead:$entityType', (value) => value + total,
+            ifAbsent: () => total);
+      } else if (state != null && summary.containsKey(state)) {
+        summary[state] = summary[state]! + total;
       }
     }
     return summary;
