@@ -81,7 +81,7 @@ flutter build apk --release --dart-define=API_BASE_URL=https://YOUR_API_HOST
 - Flutter CI ينفذ `flutter analyze` و`flutter test`، ثم يبني APK وAAB بنمط Release ويرفعهما كـ artifactين منفصلين.
 - نجاح CI لا يثبت توقيع APK بمفتاح إنتاجي أو جاهزية التطبيق للنشر في المتجر.
 
-آخر بناء ناجح للـ APK وAAB: [Flutter CI #47789694627](https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47789694627). راجع [GitHub Actions](https://github.com/meteo2026net-oss/SmartShopManager/actions) و[PR #27](https://github.com/meteo2026net-oss/SmartShopManager/pull/27) لمعرفة الحالة الفعلية.
+آخر بناء ناجح للـ APK وAAB: [Flutter CI #47808161130](https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47808161130)، على commit `2fd20a67ca217b982f0eb9337453a4fcbc15a80a`، وقد نجح التحليل والاختبارات وبناء APK وAAB ورفع الأثرين. هذا التشغيل لم يتلقَّ `api_base_url`؛ لذلك الحزمتان **Local-only** ولا تتصلان بخادم مركزي. لا يوجد توقيع إنتاجي مُعدّ أو تحقق على جهاز فعلي. راجع [GitHub Actions](https://github.com/meteo2026net-oss/SmartShopManager/actions) و[PR #27](https://github.com/meteo2026net-oss/SmartShopManager/pull/27) لمعرفة الحالة الفعلية.
 
 ## المتبقي قبل الإصدار الإنتاجي
 
