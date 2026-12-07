@@ -15,6 +15,6 @@ sha256sum --check backups/smartshop-YYYYMMDDTHHMMSSZ.dump.sha256
 CONFIRM_RESTORE=YES bash scripts/restore_postgres.sh backups/smartshop-YYYYMMDDTHHMMSSZ.dump
 ```
 
-The restore script requires the adjacent checksum and an explicit confirmation environment variable. It uses `pg_restore --clean`; existing database objects can be replaced. Test recovery regularly on a separate disposable PostgreSQL instance before relying on these procedures. A successful command is not a substitute for validating application health, migration state, critical business records, and reconciliation totals.
+The restore script requires the adjacent checksum and an explicit confirmation environment variable. It uses `pg_restore --single-transaction --clean --if-exists --exit-on-error`; restore statements run in one PostgreSQL transaction, so a failed restore is rolled back instead of leaving a partially restored schema. Existing database objects can be replaced when the transaction commits. Test recovery regularly on a separate disposable PostgreSQL instance before relying on these procedures. A successful command is not a substitute for validating application health, migration state, critical business records, and reconciliation totals.
 
 For production, configure a scheduler and off-host encrypted retention in the hosting environment, alert on failed backups, and periodically perform documented recovery drills. Never commit dump files, credentials, or `.env` files to Git.
