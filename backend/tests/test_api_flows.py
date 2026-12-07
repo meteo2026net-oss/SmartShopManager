@@ -526,6 +526,44 @@ def test_stock_movement_history_has_stable_offset_pagination():
     assert no_product_matches.status_code == no_warehouse_matches.status_code == 200
     assert no_product_matches.json() == no_warehouse_matches.json() == []
 
+    # A valid product or warehouse UUID from another tenant must not reveal
+    # that tenant's movement records through the company-scoped filters.
+    other_token, other_company_id = register(f"{uuid4()}@example.com")
+    other_headers = {"Authorization": f"Bearer {other_token}"}
+    other_branch = client.get(
+        f"/api/v1/companies/{other_company_id}/branches",
+        headers=other_headers,
+    ).json()[0]
+    other_product = client.post(
+        f"/api/v1/companies/{other_company_id}/products",
+        headers=other_headers,
+        json={
+            "sku": "OTHER-PAGE-001",
+            "name": "Other tenant item",
+            "unit_price_minor": 100,
+            "cost_price_minor": 50,
+        },
+    )
+    assert other_product.status_code == 201, other_product.text
+    with SessionLocal() as db:
+        other_warehouse = db.query(Warehouse).filter_by(
+            company_id=UUID(other_company_id),
+            branch_id=UUID(other_branch["id"]),
+        ).one()
+        other_warehouse_id = str(other_warehouse.id)
+    cross_tenant_product_filter = client.get(
+        f"/api/v1/companies/{company_id}/stock/movements?product_id={other_product.json()['id']}",
+        headers=headers,
+    )
+    cross_tenant_warehouse_filter = client.get(
+        f"/api/v1/companies/{company_id}/stock/movements?warehouse_id={other_warehouse_id}",
+        headers=headers,
+    )
+    assert cross_tenant_product_filter.status_code == 200
+    assert cross_tenant_warehouse_filter.status_code == 200
+    assert cross_tenant_product_filter.json() == []
+    assert cross_tenant_warehouse_filter.json() == []
+
     assert client.get(
         f"/api/v1/companies/{company_id}/stock/movements?limit=251",
         headers=headers,
