@@ -1,6 +1,7 @@
 import hashlib
 import json
 import uuid
+from datetime import date, datetime, time, timedelta, timezone
 from collections import defaultdict
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
@@ -115,10 +116,16 @@ def _company_branch_warehouse(db: Session, company_id: uuid.UUID, branch_id: uui
 def company_report_summary(
     company_id: uuid.UUID,
     branch_id: uuid.UUID | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     require_company_membership(company_id, user, db)
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(status_code=422, detail="date_from must be on or before date_to")
+    start_at = datetime.combine(date_from, time.min, tzinfo=timezone.utc) if date_from else None
+    end_at = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=timezone.utc) if date_to else None
     from ..models import RepairOrder
 
     sales_query = select(
@@ -140,6 +147,19 @@ def company_report_summary(
         RepairOrder.company_id == company_id,
         RepairOrder.status.notin_({"delivered", "cancelled"}),
     )
+    if start_at is not None:
+        sales_query = sales_query.where(SalesInvoice.created_at >= start_at)
+        expense_query = expense_query.where(OperatingExpense.created_at >= start_at)
+        purchase_query = purchase_query.where(PurchaseOrder.created_at >= start_at)
+        stock_query = stock_query.where(StockMovement.created_at >= start_at)
+        repairs_query = repairs_query.where(RepairOrder.created_at >= start_at)
+    if end_at is not None:
+        sales_query = sales_query.where(SalesInvoice.created_at < end_at)
+        expense_query = expense_query.where(OperatingExpense.created_at < end_at)
+        purchase_query = purchase_query.where(PurchaseOrder.created_at < end_at)
+        stock_query = stock_query.where(StockMovement.created_at < end_at)
+        repairs_query = repairs_query.where(RepairOrder.created_at < end_at)
+
     if branch_id is not None:
         branch = db.scalar(select(Branch).where(
             Branch.id == branch_id, Branch.company_id == company_id
