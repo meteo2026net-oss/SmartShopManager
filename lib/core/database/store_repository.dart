@@ -32,6 +32,8 @@ class StoreRepository {
     required String warehouseName,
     required String warehouseCode,
     required String currencyCode,
+    String organizationType = 'company',
+    String businessActivity = 'general',
   }) async {
     final values = [companyName, branchName, branchCode, warehouseName, warehouseCode, currencyCode];
     if (values.any((value) => value.trim().isEmpty) || currencyCode.trim().length != 3) {
@@ -47,6 +49,8 @@ class StoreRepository {
         'id': companyId,
         'name': companyName.trim(),
         'base_currency': currencyCode.trim().toUpperCase(),
+        'organization_type': organizationType,
+        'business_activity': businessActivity,
         'created_at': now,
       });
       await txn.insert('branches', {
@@ -64,7 +68,7 @@ class StoreRepository {
         'code': warehouseCode.trim().toUpperCase(),
       });
       for (final event in [
-        {'type': 'company', 'id': companyId, 'payload': {'name': companyName.trim(), 'currency': currencyCode.trim().toUpperCase()}},
+        {'type': 'company', 'id': companyId, 'payload': {'name': companyName.trim(), 'currency': currencyCode.trim().toUpperCase(), 'organizationType': organizationType, 'businessActivity': businessActivity}},
         {'type': 'branch', 'id': branchId, 'payload': {'name': branchName.trim(), 'code': branchCode.trim().toUpperCase()}},
         {'type': 'warehouse', 'id': warehouseId, 'payload': {'name': warehouseName.trim(), 'code': warehouseCode.trim().toUpperCase(), 'branchId': branchId}},
       ]) {
