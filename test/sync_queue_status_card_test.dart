@@ -18,7 +18,9 @@ void main() {
                 'pending': 2,
                 'sending': 1,
                 'retry': 3,
-                'dead': 1,
+                'dead': 3,
+                'dead:sale': 2,
+                'dead:expense': 1,
                 'synced': 12,
               };
             },
@@ -33,7 +35,9 @@ void main() {
     expect(find.text('قيد الإرسال: 1'), findsOneWidget);
     expect(find.text('إعادة محاولة: 3'), findsOneWidget);
     expect(find.text('مكتملة: 12'), findsOneWidget);
-    expect(find.text('تحتاج مراجعة: 1'), findsOneWidget);
+    expect(find.text('تحتاج مراجعة: 3'), findsOneWidget);
+    expect(find.text('مبيعات: 2'), findsOneWidget);
+    expect(find.text('مصروفات: 1'), findsOneWidget);
     expect(find.textContaining('استنفاد المحاولات'), findsOneWidget);
   });
 
