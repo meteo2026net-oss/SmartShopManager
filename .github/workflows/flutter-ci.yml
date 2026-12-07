@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "عنوان HTTPS لخادم SmartShopManager API (اتركه فارغاً لبناء محلي غير متصل بالخادم)"
+        required: false
+        type: string
 
 concurrency:
   group: flutter-ci-${{ github.ref }}
@@ -41,9 +46,25 @@ jobs:
         run: flutter create --platforms=android --org com.smartshopmanager .
       - name: Build Android release APK
         shell: bash
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url }}
         run: |
+          build_args=(--release)
+          if [ -n "$API_BASE_URL" ]; then
+            case "$API_BASE_URL" in
+              https://*) ;;
+              *) echo "API_BASE_URL must use HTTPS"; exit 1 ;;
+            esac
+            if [[ "$API_BASE_URL" == *" "* || "$API_BASE_URL" == *"*" ]]; then
+              echo "API_BASE_URL contains invalid characters"; exit 1
+            fi
+            build_args+=(--dart-define=API_BASE_URL="$API_BASE_URL")
+            echo "Building remote-connected APK for the supplied HTTPS API endpoint."
+          else
+            echo "Building local-mode APK. It will not connect to a central API until rebuilt with api_base_url."
+          fi
           for attempt in 1 2 3; do
-            flutter build apk --release && exit 0
+            flutter build apk "${build_args[@]}" && exit 0
             if [ "$attempt" -lt 3 ]; then
               echo "Gradle dependency download failed; retrying in $((attempt * 20)) seconds"
               sleep $((attempt * 20))
