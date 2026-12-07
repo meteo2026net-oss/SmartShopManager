@@ -998,10 +998,21 @@ def receive_purchase(
 
 
 @router.get("/companies/{company_id}/expenses")
-def list_expenses(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_expenses(
+    company_id: uuid.UUID,
+    limit: int = Query(default=100, ge=1, le=250),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db)
-    rows = db.scalars(select(OperatingExpense).where(OperatingExpense.company_id == company_id)
-                      .order_by(OperatingExpense.created_at.desc()).limit(500)).all()
+    rows = db.scalars(
+        select(OperatingExpense)
+        .where(OperatingExpense.company_id == company_id)
+        .order_by(OperatingExpense.created_at.desc(), OperatingExpense.id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
     return [{"id": str(row.id), "category": row.category, "description": row.description,
              "amount_minor": row.amount_minor, "payment_method": row.payment_method,
              "branch_id": str(row.branch_id) if row.branch_id else None,
