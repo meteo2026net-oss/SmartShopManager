@@ -30,4 +30,23 @@ void main() {
       isNot(canonicalOutboxPayloadJson({'items': [2, 1]})),
     );
   });
+
+  test('canonical payload JSON rejects non-string map keys', () {
+    expect(
+      () => canonicalOutboxPayloadJson({
+        'details': {1: 'value'},
+      }),
+      throwsArgumentError,
+    );
+  });
+
+  test('canonical payload JSON rejects non-string keys at every depth', () {
+    expect(
+      () => canonicalOutboxPayloadJson([
+        {'valid': true},
+        {false: 'invalid'},
+      ]),
+      throwsArgumentError,
+    );
+  });
 }
