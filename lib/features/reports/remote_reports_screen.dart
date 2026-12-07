@@ -23,6 +23,8 @@ class RemoteReportsScreen extends StatefulWidget {
 
 class _RemoteReportsScreenState extends State<RemoteReportsScreen> {
   late Future<Map<String, dynamic>> _summary;
+  DateTime? _dateFrom;
+  DateTime? _dateTo;
 
   @override
   void initState() {
@@ -31,10 +33,39 @@ class _RemoteReportsScreenState extends State<RemoteReportsScreen> {
   }
 
   Future<void> _refresh() async {
-    final future = widget.repository.summary(widget.companyId);
+    final future = widget.repository.summary(
+      widget.companyId,
+      dateFrom: _dateFrom,
+      dateTo: _dateTo,
+    );
     setState(() => _summary = future);
     await future;
   }
+
+  Future<void> _chooseDate({required bool isStart}) async {
+    final now = DateTime.now();
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: (isStart ? _dateFrom : _dateTo) ?? now,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      if (isStart) {
+        _dateFrom = selected;
+        if (_dateTo != null && _dateTo!.isBefore(selected)) _dateTo = selected;
+      } else {
+        _dateTo = selected;
+        if (_dateFrom != null && _dateFrom!.isAfter(selected)) _dateFrom = selected;
+      }
+    });
+    await _refresh();
+  }
+
+  String _dateLabel(DateTime? value) => value == null
+      ? 'غير محدد'
+      : '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
   String _money(dynamic value) =>
       '${((value as num?)?.toInt() ?? 0) / 100} ${widget.currencyCode}';
@@ -89,6 +120,35 @@ class _RemoteReportsScreenState extends State<RemoteReportsScreen> {
                   padding: const EdgeInsets.all(14),
                   children: [
                     Text('ملخص الشركة من الخادم', style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () => _chooseDate(isStart: true),
+                          icon: const Icon(Icons.calendar_today),
+                          label: Text('من: ${_dateLabel(_dateFrom)}'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _chooseDate(isStart: false),
+                          icon: const Icon(Icons.event),
+                          label: Text('إلى: ${_dateLabel(_dateTo)}'),
+                        ),
+                        if (_dateFrom != null || _dateTo != null)
+                          TextButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _dateFrom = null;
+                                _dateTo = null;
+                              });
+                              _refresh();
+                            },
+                            icon: const Icon(Icons.clear),
+                            label: const Text('مسح الفترة'),
+                          ),
+                      ],
+                    ),
                     const SizedBox(height: 10),
                     _metric('عدد فواتير البيع', '${data['sales_count'] ?? 0}', Icons.receipt_long),
                     _metric('إجمالي المبيعات', _money(data['sales_total_minor']), Icons.point_of_sale),
