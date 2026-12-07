@@ -2,6 +2,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_shop_manager/core/database/outbox_payload.dart';
 
 void main() {
+  group('normalizeOutboxIdempotencyKey', () {
+    test('trims surrounding whitespace and preserves the key', () {
+      expect(normalizeOutboxIdempotencyKey('  stable-key-1  '), 'stable-key-1');
+    });
+
+    test('rejects empty and whitespace-only keys', () {
+      expect(() => normalizeOutboxIdempotencyKey(''), throwsArgumentError);
+      expect(() => normalizeOutboxIdempotencyKey('   '), throwsArgumentError);
+    });
+
+    test('rejects keys longer than the API limit', () {
+      expect(
+        () => normalizeOutboxIdempotencyKey('k' * 129),
+        throwsArgumentError,
+      );
+      expect(normalizeOutboxIdempotencyKey('k' * 128), 'k' * 128);
+    });
+  });
+
   test('canonical payload JSON ignores map key insertion order recursively', () {
     final first = {
       'company': 'c1',
