@@ -8,12 +8,14 @@ class SyncQueueStatusCard extends StatefulWidget {
   const SyncQueueStatusCard({
     required this.companyId,
     required this.onSync,
+    this.refreshToken = 0,
     this.loadSummary,
     super.key,
   });
 
   final String companyId;
   final Future<void> Function() onSync;
+  final int refreshToken;
   final SyncQueueSummaryLoader? loadSummary;
 
   @override
@@ -28,6 +30,15 @@ class _SyncQueueStatusCardState extends State<SyncQueueStatusCard> {
   void initState() {
     super.initState();
     _summary = _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant SyncQueueStatusCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.companyId != widget.companyId ||
+        oldWidget.refreshToken != widget.refreshToken) {
+      _summary = _load();
+    }
   }
 
   Future<Map<String, int>> _load() =>
