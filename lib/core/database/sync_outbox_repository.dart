@@ -23,25 +23,34 @@ class SyncOutboxRepository {
     required Map<String, dynamic> payload,
     String? idempotencyKey,
   }) async {
-    if (companyId.trim().isEmpty ||
-        entityType.trim().isEmpty ||
-        entityId.trim().isEmpty ||
-        operation.trim().isEmpty) {
-      throw ArgumentError('Company, entity, and operation identifiers are required');
+    final normalizedCompanyId = companyId.trim();
+    final normalizedEntityType = entityType.trim();
+    final normalizedEntityId = entityId.trim();
+    final normalizedOperation = operation.trim();
+    if (normalizedCompanyId.isEmpty ||
+        normalizedEntityType.isEmpty ||
+        normalizedEntityId.isEmpty ||
+        normalizedOperation.isEmpty) {
+      throw ArgumentError(
+        'Company, entity, and operation identifiers are required',
+      );
     }
+    final key = normalizeOutboxIdempotencyKey(
+      idempotencyKey ?? _uuid.v4(),
+    );
     final db = await _database.database;
-    final key = idempotencyKey ?? _uuid.v4();
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
+    final payloadJson = canonicalOutboxPayloadJson(payload);
     await db.insert(
       'sync_outbox',
       {
         'id': id,
-        'company_id': companyId,
-        'entity_type': entityType,
-        'entity_id': entityId,
-        'operation': operation,
-        'payload_json': canonicalOutboxPayloadJson(payload),
+        'company_id': normalizedCompanyId,
+        'entity_type': normalizedEntityType,
+        'entity_id': normalizedEntityId,
+        'operation': normalizedOperation,
+        'payload_json': payloadJson,
         'created_at': now,
         'updated_at': now,
         'attempt_count': 0,
@@ -68,11 +77,11 @@ class SyncOutboxRepository {
       throw StateError('Could not persist the queued operation');
     }
     final prior = existing.first;
-    final sameOperation = prior['company_id'] == companyId &&
-        prior['entity_type'] == entityType &&
-        prior['entity_id'] == entityId &&
-        prior['operation'] == operation &&
-        prior['payload_json'] == canonicalOutboxPayloadJson(payload);
+    final sameOperation = prior['company_id'] == normalizedCompanyId &&
+        prior['entity_type'] == normalizedEntityType &&
+        prior['entity_id'] == normalizedEntityId &&
+        prior['operation'] == normalizedOperation &&
+        prior['payload_json'] == payloadJson;
     if (!sameOperation) {
       throw StateError(
         'Idempotency key is already assigned to a different operation',
@@ -163,7 +172,7 @@ class SyncOutboxRepository {
   }
 
   Future<void> markSynced(String id, {DateTime? now}) async {
-    final timestamp = (now ?? DateTime.now().toUtc()).toUtc().toIso8601String();
+    final timestamp = (now ?? DateTime.now().toUtc()).toIso8601String();
     final db = await _database.database;
     await db.transaction((txn) async {
       final rows = await txn.query(
@@ -251,6 +260,13 @@ class SyncOutboxRepository {
     Duration olderThan = const Duration(minutes: 5),
     DateTime? now,
   }) async {
+    if (olderThan <= Duration.zero) {
+      throw ArgumentError.value(
+        olderThan,
+        'olderThan',
+        'Must be greater than zero',
+      );
+    }
     final instant = (now ?? DateTime.now().toUtc()).toUtc();
     final cutoff = instant.subtract(olderThan).toIso8601String();
     final timestamp = instant.toIso8601String();
@@ -414,7 +430,6 @@ class SyncOutboxWorker {
     );
   }
 }
-
 
 
 /// Pure aggregation for the company-scoped SQL result. Unknown states are
