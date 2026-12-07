@@ -167,7 +167,7 @@ class RemoteOperationsRepository {
 
   Future<List<Map<String, dynamic>>> sales(
     String companyId, {
-    int limit = 100,
+    int limit = 250,
     int offset = 0,
   }) {
     if (limit < 1 || limit > 250 || offset < 0) {
