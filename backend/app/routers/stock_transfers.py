@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..commerce_models import IdempotencyRecord
 from ..database import get_db
+from ..idempotency import lock_idempotency_scope
 from ..dependencies import get_current_user, require_company_membership
 from ..models import (
     Branch, Product, StockMovement, StockTransferEventRecord,
@@ -128,6 +129,7 @@ def create_stock_transfer(
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
     key = _validate_key(idempotency_key)
     endpoint = f"POST:/companies/{company_id}/stock/transfers/lifecycle"
+    lock_idempotency_scope(db, company_id, user.id, endpoint, key)
     digest = _hash(payload)
     replay = _replay(db, company_id, user.id, endpoint, key, digest)
     if replay is not None:
@@ -225,6 +227,7 @@ def change_stock_transfer_status(
     require_company_membership(company_id, user, db, allowed_roles)
     key = _validate_key(idempotency_key)
     endpoint = f"POST:/companies/{company_id}/stock/transfers/lifecycle/{transfer_id}/status"
+    lock_idempotency_scope(db, company_id, user.id, endpoint, key)
     digest = _hash(payload)
     replay = _replay(db, company_id, user.id, endpoint, key, digest)
     if replay is not None:
@@ -293,6 +296,7 @@ def receive_stock_transfer(
     require_company_membership(company_id, user, db, {"owner", "admin", "manager", "stock_clerk"})
     key = _validate_key(idempotency_key)
     endpoint = f"POST:/companies/{company_id}/stock/transfers/lifecycle/{transfer_id}/receive"
+    lock_idempotency_scope(db, company_id, user.id, endpoint, key)
     digest = _hash(payload)
     replay = _replay(db, company_id, user.id, endpoint, key, digest)
     if replay is not None:
