@@ -137,3 +137,9 @@ jobs:
         run: docker compose config --quiet
       - name: Build backend API image
         run: docker build --tag smartshopmanager-api:ci ./backend
+      - name: Verify API image runs as non-root
+        shell: bash
+        run: |
+          configured_user="$(docker image inspect --format '{{.Config.User}}' smartshopmanager-api:ci)"
+          test "$configured_user" = "app:app"
+          echo "Verified API container user: $configured_user"
