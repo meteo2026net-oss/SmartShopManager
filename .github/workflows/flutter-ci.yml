@@ -71,9 +71,32 @@ jobs:
             fi
           done
           exit 1
+      - name: Build Android release App Bundle
+        shell: bash
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url }}
+        run: |
+          build_args=(--release)
+          if [ -n "$API_BASE_URL" ]; then
+            build_args+=(--dart-define=API_BASE_URL="$API_BASE_URL")
+          fi
+          for attempt in 1 2 3; do
+            flutter build appbundle "${build_args[@]}" && exit 0
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle dependency download failed; retrying in $((attempt * 20)) seconds"
+              sleep $((attempt * 20))
+            fi
+          done
+          exit 1
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: smartshopmanager-android-release
+          name: smartshopmanager-android-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+      - name: Upload release App Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: smartshopmanager-android-release-aab
+          path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
