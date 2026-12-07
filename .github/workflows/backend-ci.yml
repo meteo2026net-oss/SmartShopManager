@@ -87,3 +87,16 @@ jobs:
               print("Applied migrations:", versions)
               print("Verified accounting, cash, and idempotency tables")
           PY
+
+  container-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Docker Compose configuration
+        working-directory: backend
+        env:
+          POSTGRES_PASSWORD: ci-only-url-safe-password
+          JWT_SECRET_KEY: ci-only-container-secret-not-for-production-000000000000000000
+        run: docker compose config --quiet
+      - name: Build backend API image
+        run: docker build --tag smartshopmanager-api:ci ./backend
