@@ -109,7 +109,16 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       );
       if (!mounted || requestGeneration != _movementRequestGeneration) return;
       setState(() {
-        _movementRows.addAll(next);
+        final knownIds = _movementRows
+            .map((movement) => movement['id']?.toString())
+            .whereType<String>()
+            .toSet();
+        for (final movement in next) {
+          final id = movement['id']?.toString();
+          if (id == null || knownIds.add(id)) {
+            _movementRows.add(movement);
+          }
+        }
         _movementOffset += next.length;
         _hasMoreMovements = next.length == _movementPageSize;
         _loadingMoreMovements = false;
