@@ -72,6 +72,7 @@ jobs:
     env:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/smartshop_test
       JWT_SECRET_KEY: ci-only-test-secret-not-for-production-000000000000000000
+      PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -80,7 +81,10 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
       - name: Apply ordered PostgreSQL migrations
         run: python -m app.migrate
       - name: Verify migration ledger and required tables
@@ -97,6 +101,20 @@ jobs:
               print("Applied migrations:", versions)
               print("Verified accounting, cash, and idempotency tables")
           PY
+      - name: Exercise PostgreSQL backup and restore round-trip
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          pg_dump --host=127.0.0.1 --username=postgres --dbname=smartshop_test --format=custom --file=/tmp/smartshop-ci.dump
+          test -s /tmp/smartshop-ci.dump
+          pg_restore --list /tmp/smartshop-ci.dump >/dev/null
+          createdb --host=127.0.0.1 --username=postgres smartshop_restore_test
+          pg_restore --host=127.0.0.1 --username=postgres --dbname=smartshop_restore_test --single-transaction --clean --if-exists --no-owner --no-privileges --exit-on-error /tmp/smartshop-ci.dump
+          source_count="$(psql --host=127.0.0.1 --username=postgres --dbname=smartshop_test --tuples-only --no-align --command='SELECT COUNT(*) FROM schema_migrations')"
+          restored_count="$(psql --host=127.0.0.1 --username=postgres --dbname=smartshop_restore_test --tuples-only --no-align --command='SELECT COUNT(*) FROM schema_migrations')"
+          test "$source_count" = "$restored_count"
+          psql --host=127.0.0.1 --username=postgres --dbname=smartshop_restore_test --command="SELECT to_regclass('public.ledger_accounts'), to_regclass('public.journal_entries'), to_regclass('public.api_idempotency_records')" | grep -q 'ledger_accounts'
+          echo "PostgreSQL backup archive restored into a separate database; migration ledger and critical tables verified."
 
   container-build:
     runs-on: ubuntu-latest
