@@ -83,8 +83,17 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -r requirements.txt
-      - name: Apply ordered PostgreSQL migrations
-        run: python -m app.migrate
+      - name: Apply ordered PostgreSQL migrations concurrently
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python -m app.migrate &
+          first_pid=$!
+          python -m app.migrate &
+          second_pid=$!
+          wait "$first_pid"
+          wait "$second_pid"
+          echo "Both concurrent migration runners completed safely."
       - name: Verify migration ledger and required tables
         run: |
           python - <<'PY'
