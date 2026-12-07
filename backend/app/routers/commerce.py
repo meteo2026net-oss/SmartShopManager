@@ -222,7 +222,7 @@ def export_company_report_summary(
         ("طلبات الصيانة النشطة", summary["active_repairs_count"], "طلب"),
     ]
     writer.writerows(rows)
-    content = "\\ufeff" + output.getvalue()
+    content = "\ufeff" + output.getvalue()
     return StreamingResponse(
         iter([content]),
         media_type="text/csv; charset=utf-8",
