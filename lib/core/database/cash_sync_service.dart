@@ -6,6 +6,14 @@ import '../network/api_client.dart';
 import 'cash_outbox_sender.dart';
 import 'sync_outbox_repository.dart';
 
+/// Errors caused by invalid local payloads or rejected business rules cannot
+/// succeed by retrying the same immutable outbox entry.
+bool isPermanentCashSyncFailure(Object error) =>
+    error is FormatException ||
+    error is UnsupportedError ||
+    (error is ApiException &&
+        const {400, 403, 409, 422}.contains(error.statusCode));
+
 /// Connectivity-aware synchronization for supported commerce, inventory, and cash operations currently
 /// supported by the central API. Other outbox entity types remain queued.
 class CashSyncService {
@@ -19,9 +27,7 @@ class CashSyncService {
           repository: repository ?? SyncOutboxRepository(),
           sender: CashOutboxSender(api).call,
           supportedEntityTypes: const {'sale', 'sale_payment', 'sale_return', 'product', 'purchase_order_create', 'purchase_receipt', 'cash_account', 'cash_transaction', 'expense', 'stock_transfer', 'stock_adjustment'},
-          isPermanentFailure: (error) =>
-              error is ApiException &&
-              const {400, 403, 409, 422}.contains(error.statusCode),
+          isPermanentFailure: isPermanentCashSyncFailure,
         );
 
   final Connectivity _connectivity;
