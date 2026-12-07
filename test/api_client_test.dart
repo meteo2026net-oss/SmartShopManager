@@ -108,4 +108,28 @@ void main() {
     client.close();
   });
 
+  test('ApiClient downloads authenticated CSV text responses', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v1/companies/company-1/reports/summary.csv');
+      expect(request.headers['accept'], 'text/csv');
+      expect(request.headers['authorization'], 'Bearer report-token');
+      return http.Response('\\uFEFFالمؤشر,القيمة\\nإجمالي المبيعات,2500', 200);
+    });
+    final client = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: mock,
+      tokenProvider: () async => 'report-token',
+    );
+
+    final csv = await client.getText(
+      '/api/v1/companies/company-1/reports/summary.csv',
+    );
+
+    expect(csv, contains('إجمالي المبيعات'));
+    expect(csv, contains('2500'));
+    client.close();
+  });
+
+
 }
