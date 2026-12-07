@@ -88,6 +88,20 @@ jobs:
               raise SystemExit(1)
           print("API_BASE_URL accepted as a valid HTTPS origin.")
           PY
+          health_response="$(curl --fail --silent --show-error --max-time 20 "${API_BASE_URL%/}/health/ready")" || {
+            echo "The API readiness endpoint is not reachable; refusing to create a misleading connected release." >&2
+            exit 1
+          }
+          printf '%s' "$health_response" | python -c '
+          import json, sys
+          try:
+              payload = json.load(sys.stdin)
+          except Exception as exc:
+              raise SystemExit(f"API readiness response is not valid JSON: {exc}")
+          if payload.get("status") != "ready" or payload.get("database") != "reachable":
+              raise SystemExit("API is reachable but the backend/database is not ready.")
+          print("API readiness and database connectivity verified.")
+          '
       - name: Build Android release APK
         shell: bash
         env:
