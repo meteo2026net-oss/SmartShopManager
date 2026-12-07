@@ -7,8 +7,17 @@ class RemoteRepairsRepository {
 
   final ApiClient _api;
 
-  Future<List<Map<String, dynamic>>> list(String companyId) async {
-    final response = await _api.get('/api/v1/companies/$companyId/repairs');
+  Future<List<Map<String, dynamic>>> list(
+    String companyId, {
+    int limit = 250,
+    int offset = 0,
+  }) async {
+    if (limit < 1 || limit > 250 || offset < 0) {
+      throw ArgumentError('Repair page requires limit 1..250 and non-negative offset');
+    }
+    final response = await _api.get(
+      '/api/v1/companies/$companyId/repairs?limit=$limit&offset=$offset',
+    );
     return _items(response);
   }
 
