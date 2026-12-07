@@ -64,17 +64,17 @@ flutter build apk --release --dart-define=API_BASE_URL=https://YOUR_API_HOST
 1. انشر Backend أولاً على عنوان HTTPS عام، وأكمل إعداد PostgreSQL والأسرار والنسخ الاحتياطي.
 2. افتح GitHub Actions ثم سير عمل **Flutter CI** واختر **Run workflow**.
 3. أدخل عنوان API الأساسي في الحقل `api_base_url`، مثال شكلي: `https://api.example.com` (من دون إضافة `/api/v1` لأن التطبيق يضيف مسارات API بنفسه).
-4. بعد نجاح التحليل والاختبارات والبناء، نزّل artifact باسم `smartshopmanager-android-release`.
+4. بعد نجاح التحليل والاختبارات والبناء، نزّل artifact باسم `smartshopmanager-android-release-apk` لتثبيت التطبيق، أو `smartshopmanager-android-release-aab` لحزمة Android App Bundle.
 
 إذا تُرك الحقل فارغاً، ينتج CI نسخة الوضع المحلي للتطوير، ولا تتصل بالخادم المركزي. يرفض سير العمل أي عنوان لا يبدأ بـ HTTPS. لا تضع كلمات مرور أو مفاتيح JWT في هذا الحقل؛ عنوان API ليس سراً.
 
 ## التحقق الآلي ونسخة Android
 
 - Backend CI يشغّل اختبارات API ويتحقق من تطبيق ترحيلات PostgreSQL.
-- Flutter CI ينفذ التحليل والاختبارات، ثم ينشئ Android Release APK ويرفعه كـ artifact.
+- Flutter CI ينفذ `flutter analyze` و`flutter test`، ثم يبني APK وAAB بنمط Release ويرفعهما كـ artifactين منفصلين.
 - نجاح CI لا يثبت توقيع APK بمفتاح إنتاجي أو جاهزية التطبيق للنشر في المتجر.
 
-راجع [GitHub Actions](https://github.com/meteo2026net-oss/SmartShopManager/actions) و[PR #27](https://github.com/meteo2026net-oss/SmartShopManager/pull/27) لمعرفة الحالة الفعلية.
+آخر بناء ناجح للـ APK وAAB: [Flutter CI #47789694627](https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47789694627). راجع [GitHub Actions](https://github.com/meteo2026net-oss/SmartShopManager/actions) و[PR #27](https://github.com/meteo2026net-oss/SmartShopManager/pull/27) لمعرفة الحالة الفعلية.
 
 ## المتبقي قبل الإصدار الإنتاجي
 
