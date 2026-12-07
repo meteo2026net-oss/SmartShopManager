@@ -280,26 +280,7 @@ class SyncOutboxRepository {
       'WHERE company_id = ? GROUP BY state, entity_type',
       [companyId],
     );
-    final summary = <String, int>{
-      'pending': 0,
-      'sending': 0,
-      'retry': 0,
-      'dead': 0,
-      'synced': 0,
-    };
-    for (final row in rows) {
-      final state = row['state'] as String?;
-      final entityType = row['entity_type'] as String?;
-      final total = row['total'] as int? ?? 0;
-      if (state == 'dead' && entityType != null && entityType.isNotEmpty) {
-        // Expose only safe aggregate metadata, never payloads or error text.
-        summary.update('dead:$entityType', (value) => value + total,
-            ifAbsent: () => total);
-      } else if (state != null && summary.containsKey(state)) {
-        summary[state] = summary[state]! + total;
-      }
-    }
-    return summary;
+    return summarizeOutboxStateRows(rows);
   }
 
   Future<int> countPending() async {
@@ -434,3 +415,35 @@ class SyncOutboxWorker {
   }
 }
 
+
+
+/// Pure aggregation for the company-scoped SQL result. Unknown states are
+/// ignored so future schema values cannot accidentally inflate visible totals.
+Map<String, int> summarizeOutboxStateRows(
+  Iterable<Map<String, Object?>> rows,
+) {
+  final summary = <String, int>{
+    'pending': 0,
+    'sending': 0,
+    'retry': 0,
+    'dead': 0,
+    'synced': 0,
+  };
+  for (final row in rows) {
+    final state = row['state'] as String?;
+    final entityType = row['entity_type'] as String?;
+    final total = row['total'] as int? ?? 0;
+    if (total <= 0) continue;
+    if (state == 'dead' && entityType != null && entityType.isNotEmpty) {
+      summary.update(
+        'dead:$entityType',
+        (value) => value + total,
+        ifAbsent: () => total,
+      );
+      summary['dead'] = summary['dead']! + total;
+    } else if (state != null && summary.containsKey(state)) {
+      summary[state] = summary[state]! + total;
+    }
+  }
+  return summary;
+}
