@@ -1,0 +1,86 @@
+name: Backend Deployment Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "عنوان HTTPS العام للباك إند (من دون /api/v1 أو مسار إضافي)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate API endpoint
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+
+          value = os.environ["API_BASE_URL"].strip()
+          parsed = urlsplit(value)
+          if (
+              parsed.scheme != "https"
+              or not parsed.hostname
+              or parsed.username is not None
+              or parsed.password is not None
+              or parsed.path != ""
+              or parsed.query
+              or parsed.fragment
+              or any(ch.isspace() for ch in value)
+          ):
+              raise SystemExit("api_base_url must be an HTTPS origin only, e.g. https://api.example.com")
+          print(f"Validated HTTPS origin: https://{parsed.hostname}")
+          PY
+
+      - name: Check liveness endpoint
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url }}
+        run: |
+          curl --fail --silent --show-error --max-time 15 "$API_BASE_URL/health/live" --output /tmp/health-live.json
+          cat /tmp/health-live.json
+
+      - name: Wait for database-backed readiness
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url }}
+        run: |
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error --max-time 15 "$API_BASE_URL/health/ready" --output /tmp/health-ready.json; then
+              cat /tmp/health-ready.json
+              exit 0
+            fi
+            echo "Readiness check attempt $attempt/12 failed; retrying in 5 seconds."
+            sleep 5
+          done
+          echo "Backend did not become ready; check API and PostgreSQL deployment logs."
+          exit 1
+
+      - name: Validate published OpenAPI document
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url }}
+        run: |
+          curl --fail --silent --show-error --max-time 20 "$API_BASE_URL/openapi.json" --output /tmp/openapi.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          document = json.loads(Path("/tmp/openapi.json").read_text())
+          paths = document.get("paths", {})
+          required = {"/health/live", "/health/ready"}
+          missing = required - set(paths)
+          if missing:
+              raise SystemExit(f"OpenAPI is missing health routes: {sorted(missing)}")
+          print(f"OpenAPI valid: {document.get('info', {}).get('title', 'API')}")
+          print(f"Published paths: {len(paths)}")
+          PY

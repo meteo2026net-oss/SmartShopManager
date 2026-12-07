@@ -32,6 +32,8 @@ class StoreRepository {
     required String warehouseName,
     required String warehouseCode,
     required String currencyCode,
+    String organizationType = 'company',
+    String businessActivity = 'general',
   }) async {
     final values = [companyName, branchName, branchCode, warehouseName, warehouseCode, currencyCode];
     if (values.any((value) => value.trim().isEmpty) || currencyCode.trim().length != 3) {
@@ -47,6 +49,8 @@ class StoreRepository {
         'id': companyId,
         'name': companyName.trim(),
         'base_currency': currencyCode.trim().toUpperCase(),
+        'organization_type': organizationType,
+        'business_activity': businessActivity,
         'created_at': now,
       });
       await txn.insert('branches', {
@@ -64,7 +68,7 @@ class StoreRepository {
         'code': warehouseCode.trim().toUpperCase(),
       });
       for (final event in [
-        {'type': 'company', 'id': companyId, 'payload': {'name': companyName.trim(), 'currency': currencyCode.trim().toUpperCase()}},
+        {'type': 'company', 'id': companyId, 'payload': {'name': companyName.trim(), 'currency': currencyCode.trim().toUpperCase(), 'organizationType': organizationType, 'businessActivity': businessActivity}},
         {'type': 'branch', 'id': branchId, 'payload': {'name': branchName.trim(), 'code': branchCode.trim().toUpperCase()}},
         {'type': 'warehouse', 'id': warehouseId, 'payload': {'name': warehouseName.trim(), 'code': warehouseCode.trim().toUpperCase(), 'branchId': branchId}},
       ]) {
@@ -242,6 +246,7 @@ class StoreRepository {
 
     final db = await _database.database;
     final saleId = _uuid.v4();
+    final saleLineIds = lines.map((_) => _uuid.v4()).toList(growable: false);
     final now = DateTime.now().toUtc().toIso8601String();
 
     await db.transaction((txn) async {
@@ -324,10 +329,11 @@ class StoreRepository {
         'created_at': now,
       });
 
-      for (final line in lines) {
+      for (var index = 0; index < lines.length; index++) {
+        final line = lines[index];
         final lineTotal = line.quantity * line.unitPriceMinor;
         await txn.insert('sale_lines', {
-          'id': _uuid.v4(),
+          'id': saleLineIds[index],
           'sale_id': saleId,
           'product_id': line.productId,
           'quantity': line.quantity,
@@ -354,8 +360,23 @@ class StoreRepository {
         'entity_id': saleId,
         'operation': 'create',
         'payload_json': jsonEncode({
-          'saleId': saleId,
-          'invoiceNumber': invoiceNumber,
+          'id': saleId,
+          'branchId': branchId,
+          'warehouseId': warehouseId,
+          'invoiceNumber': invoiceNumber.trim(),
+          'currencyCode': currencyCode.toUpperCase(),
+          'discountMinor': discountMinor,
+          'initialPaymentMinor': paidMinor,
+          'paymentMethod': 'cash',
+          'lines': [
+            for (var index = 0; index < lines.length; index++)
+              {
+                'id': saleLineIds[index],
+                'productId': lines[index].productId,
+                'quantity': lines[index].quantity,
+                'unitPriceMinor': lines[index].unitPriceMinor,
+              },
+          ],
         }),
         'created_at': now,
       });

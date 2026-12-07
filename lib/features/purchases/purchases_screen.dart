@@ -159,7 +159,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
       final status = await _ordersRepository.receivePurchaseOrder(
         companyId: widget.companyId,
         purchaseOrderId: order['id']! as String,
-        receivedNowByProduct: {line['product_id']! as String: count},
+        receivedNowByLine: {line['id']! as String: count},
       );
       if (mounted) { _refresh(); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم تسجيل الاستلام — الحالة: $status'))); }
     } catch (error) {

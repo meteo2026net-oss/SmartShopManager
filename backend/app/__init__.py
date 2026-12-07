@@ -1,0 +1,1 @@
+"""SmartShopManager central API."""

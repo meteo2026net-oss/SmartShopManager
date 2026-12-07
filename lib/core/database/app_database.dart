@@ -5,7 +5,7 @@ class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
-  static const int schemaVersion = 5;
+  static const int schemaVersion = 10;
   Database? _database;
 
   Future<Database> get database async {
@@ -27,6 +27,14 @@ class AppDatabase {
         if (oldVersion < 3) await _createContactSchema(db);
         if (oldVersion < 4) await _createPurchaseSchema(db);
         if (oldVersion < 5) await _createFinanceSchema(db);
+        if (oldVersion < 6) await _upgradeSyncOutbox(db);
+        if (oldVersion < 7) await _createSyncOutboxDefaultsTrigger(db);
+        if (oldVersion < 8) await _createExpenseSchema(db);
+        if (oldVersion < 9) await _createApiResponseCacheSchema(db);
+        if (oldVersion < 10) {
+          await db.execute("ALTER TABLE companies ADD COLUMN organization_type TEXT NOT NULL DEFAULT 'company'");
+          await db.execute("ALTER TABLE companies ADD COLUMN business_activity TEXT NOT NULL DEFAULT 'general'");
+        }
       },
     );
     _database = db;
@@ -200,12 +208,77 @@ class AppDatabase {
       await db.execute(statement);
     }
   }
+  static const List<String> _expenseStatements = [
+    '''CREATE TABLE operating_expenses_local (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      branch_id TEXT,
+      category TEXT NOT NULL,
+      description TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+      payment_method TEXT NOT NULL CHECK(payment_method IN ('cash', 'card', 'bank_transfer', 'other')),
+      created_at TEXT NOT NULL,
+      sync_state TEXT NOT NULL DEFAULT 'pending'
+    )''',
+    'CREATE INDEX idx_local_expenses_company_date ON operating_expenses_local(company_id, created_at)',
+  ];
+
+  Future<void> _createExpenseSchema(DatabaseExecutor db) async {
+    for (final statement in _expenseStatements) {
+      await db.execute(statement);
+    }
+  }
+
+  Future<void> _createApiResponseCacheSchema(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE api_response_cache (
+        cache_key TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        fetched_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('CREATE INDEX idx_api_response_cache_company ON api_response_cache(company_id)');
+  }
+
+  Future<void> _upgradeSyncOutbox(DatabaseExecutor db) async {
+    await db.execute("ALTER TABLE sync_outbox ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'");
+    await db.execute('ALTER TABLE sync_outbox ADD COLUMN idempotency_key TEXT');
+    await db.execute('ALTER TABLE sync_outbox ADD COLUMN next_attempt_at TEXT');
+    await db.execute('ALTER TABLE sync_outbox ADD COLUMN updated_at TEXT');
+    // Existing queued rows predate idempotency metadata. Backfill a stable key
+    // from their immutable local operation ID before the worker can claim them.
+    await db.execute('UPDATE sync_outbox SET idempotency_key = id WHERE idempotency_key IS NULL');
+    await db.execute('UPDATE sync_outbox SET updated_at = created_at WHERE updated_at IS NULL');
+    await db.execute('CREATE UNIQUE INDEX idx_sync_outbox_idempotency ON sync_outbox(idempotency_key)');
+    await db.execute('CREATE INDEX idx_sync_outbox_state_retry ON sync_outbox(state, next_attempt_at, created_at)');
+  }
+
+  Future<void> _createSyncOutboxDefaultsTrigger(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS trg_sync_outbox_defaults
+      AFTER INSERT ON sync_outbox
+      FOR EACH ROW
+      WHEN NEW.idempotency_key IS NULL OR NEW.updated_at IS NULL
+      BEGIN
+        UPDATE sync_outbox
+        SET idempotency_key = COALESCE(NEW.idempotency_key, NEW.id),
+            updated_at = COALESCE(NEW.updated_at, NEW.created_at),
+            state = COALESCE(NEW.state, 'pending'),
+            attempt_count = COALESCE(NEW.attempt_count, 0)
+        WHERE id = NEW.id;
+      END
+    ''');
+  }
+
   Future<void> _createSchema(Database db) async {
     final statements = <String>[
       '''CREATE TABLE companies (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         base_currency TEXT NOT NULL DEFAULT 'USD',
+        organization_type TEXT NOT NULL DEFAULT 'company',
+        business_activity TEXT NOT NULL DEFAULT 'general',
         created_at TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1
       )''',
@@ -314,7 +387,11 @@ class AppDatabase {
         created_at TEXT NOT NULL,
         attempt_count INTEGER NOT NULL DEFAULT 0,
         last_error TEXT,
-        synced_at TEXT
+        synced_at TEXT,
+        state TEXT NOT NULL DEFAULT 'pending',
+        idempotency_key TEXT UNIQUE,
+        next_attempt_at TEXT,
+        updated_at TEXT
       )''',
       '''CREATE TABLE file_attachments (
         id TEXT PRIMARY KEY,
@@ -331,11 +408,34 @@ class AppDatabase {
       ..._contactStatements,
       ..._purchaseStatements,
       ..._financeStatements,
+      ..._expenseStatements,
+      '''CREATE TABLE api_response_cache (
+        cache_key TEXT PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        fetched_at TEXT NOT NULL
+      )''',
+      'CREATE INDEX idx_api_response_cache_company ON api_response_cache(company_id)',
       'CREATE INDEX idx_products_company ON products(company_id, is_active)',
       'CREATE INDEX idx_stock_product_warehouse ON stock_movements(product_id, warehouse_id)',
       'CREATE INDEX idx_sales_branch_date ON sales(branch_id, created_at)',
       'CREATE INDEX idx_repairs_branch_status ON repair_orders(intake_branch_id, status)',
       'CREATE INDEX idx_sync_outbox_created ON sync_outbox(created_at)',
+      'CREATE INDEX idx_sync_outbox_state_retry ON sync_outbox(state, next_attempt_at, created_at)',
+      '''
+      CREATE TRIGGER IF NOT EXISTS trg_sync_outbox_defaults
+      AFTER INSERT ON sync_outbox
+      FOR EACH ROW
+      WHEN NEW.idempotency_key IS NULL OR NEW.updated_at IS NULL
+      BEGIN
+        UPDATE sync_outbox
+        SET idempotency_key = COALESCE(NEW.idempotency_key, NEW.id),
+            updated_at = COALESCE(NEW.updated_at, NEW.created_at),
+            state = COALESCE(NEW.state, 'pending'),
+            attempt_count = COALESCE(NEW.attempt_count, 0)
+        WHERE id = NEW.id;
+      END
+      ''',
       'CREATE INDEX idx_attachments_entity ON file_attachments(entity_type, entity_id)',
     ];
     await db.transaction((txn) async {

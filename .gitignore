@@ -26,3 +26,8 @@ service-account*.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Local PostgreSQL backups (never commit database exports)
+backend/backups/
+*.dump
+*.dump.sha256

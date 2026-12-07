@@ -14,6 +14,7 @@ import 'features/repairs/repairs_screen.dart';
 import 'features/branches/branches_screen.dart';
 import 'features/reports/reports_screen.dart';
 import 'features/finance/cash_screen.dart';
+import 'features/auth/remote_auth_gate.dart';
 
 
 void main() {
@@ -39,8 +40,21 @@ class SmartShopManagerApp extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF176B5B)),
       scaffoldBackgroundColor: const Color(0xFFF5F7F6),
     ),
-    home: const _BootstrapScreen(),
+    home: const _AppEntryScreen(),
   );
+}
+
+class _AppEntryScreen extends StatelessWidget {
+  const _AppEntryScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+    if (apiBaseUrl.isNotEmpty) {
+      return const RemoteAuthGate(apiBaseUrl: apiBaseUrl);
+    }
+    return const _BootstrapScreen();
+  }
 }
 
 class _BootstrapScreen extends StatefulWidget {
@@ -100,7 +114,9 @@ class OnboardingScreenState extends State<OnboardingScreen> {
   final _branchCode = TextEditingController(text: 'MAIN');
   final _warehouse = TextEditingController(text: 'المستودع الرئيسي');
   final _warehouseCode = TextEditingController(text: 'MAIN-WH');
-  final _currency = TextEditingController(text: 'USD');
+  final _currency = TextEditingController(text: 'GBP');
+  String _organizationType = 'company';
+  String _businessActivity = 'general';
   bool _saving = false;
 
   @override
@@ -123,6 +139,8 @@ class OnboardingScreenState extends State<OnboardingScreen> {
         warehouseName: _warehouse.text,
         warehouseCode: _warehouseCode.text,
         currencyCode: _currency.text,
+        organizationType: _organizationType,
+        businessActivity: _businessActivity,
       );
       if (mounted) widget.onCreated();
     } catch (error) {
@@ -152,10 +170,65 @@ class OnboardingScreenState extends State<OnboardingScreen> {
         const SizedBox(height: 12),
         Text('إعداد نشاطك التجاري', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 6),
-        const Text('أنشئ الشركة والفرع والمستودع الأول محلياً ضمن معاملة واحدة.'),
+        const Text('أخبرنا بطبيعة جهتك ونشاطها لنهيّئ لك نظام المبيعات والمخزون والمحاسبة والديون المناسب.'),
+        const SizedBox(height: 14),
+        Card(
+          elevation: 0,
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: const Padding(
+            padding: EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('ماذا يقدم لك SmartShopManager؟', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                SizedBox(height: 8),
+                Text('• المبيعات والفواتير والعملاء والتحصيل والديون المستحقة.'),
+                Text('• المشتريات والموردون والذمم والدفعات المستحقة.'),
+                Text('• إدارة الأصناف والمستودعات والجرد والتحويلات.'),
+                Text('• محاسبة مزدوجة وقيود يومية ودليل حسابات وميزان مراجعة.'),
+                Text('• المصروفات والإيرادات والصناديق والبنوك والتسويات.'),
+                Text('• الفروع والموظفون وصلاحيات المالك والمحاسب ومدير المبيعات.'),
+                Text('• تقارير الأرباح والمخزون والذمم والحركة المالية.'),
+                SizedBox(height: 8),
+                Text('تُرحّل العمليات المالية إلى الحسابات وفق قواعد محاسبية؛ وتُستكمل دفاتر الذمم المتقدمة وأعمار الديون ضمن مراحل التطوير.', style: TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 20),
         Form(key: _form, child: Column(children: [
-          _field('اسم الشركة أو المتجر', _company),
+          _field('اسم الشركة أو الجهة', _company),
+          DropdownButtonFormField<String>(
+            initialValue: _organizationType,
+            decoration: const InputDecoration(labelText: 'نوع الجهة', border: OutlineInputBorder()),
+            items: const [
+              DropdownMenuItem(value: 'company', child: Text('شركة أو مؤسسة')),
+              DropdownMenuItem(value: 'store', child: Text('متجر أو محل تجاري')),
+              DropdownMenuItem(value: 'center', child: Text('مركز أو منشأة خدمية')),
+              DropdownMenuItem(value: 'institution', child: Text('جهة أو مؤسسة تعليمية')),
+              DropdownMenuItem(value: 'clinic', child: Text('عيادة أو مركز صحي')),
+              DropdownMenuItem(value: 'other', child: Text('نشاط آخر')),
+            ],
+            onChanged: _saving ? null : (value) { if (value != null) setState(() => _organizationType = value); },
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _businessActivity,
+            decoration: const InputDecoration(labelText: 'النشاط الرئيسي', border: OutlineInputBorder()),
+            items: const [
+              DropdownMenuItem(value: 'general', child: Text('تجارة عامة')),
+              DropdownMenuItem(value: 'retail', child: Text('بيع بالتجزئة')),
+              DropdownMenuItem(value: 'wholesale', child: Text('بيع بالجملة')),
+              DropdownMenuItem(value: 'distribution', child: Text('توزيع ومستودعات')),
+              DropdownMenuItem(value: 'services', child: Text('خدمات')),
+              DropdownMenuItem(value: 'manufacturing', child: Text('تصنيع وإنتاج')),
+              DropdownMenuItem(value: 'education', child: Text('تعليم وتدريب')),
+              DropdownMenuItem(value: 'healthcare', child: Text('رعاية صحية')),
+              DropdownMenuItem(value: 'repairs', child: Text('صيانة وإصلاح')),
+            ],
+            onChanged: _saving ? null : (value) { if (value != null) setState(() => _businessActivity = value); },
+          ),
+          const SizedBox(height: 12),
           _field('اسم الفرع الأول', _branch),
           _field('رمز الفرع', _branchCode),
           _field('اسم المستودع الأول', _warehouse),
