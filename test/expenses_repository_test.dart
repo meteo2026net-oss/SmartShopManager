@@ -38,8 +38,8 @@ class _MemoryExpensesStore implements ExpensesLocalStore {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> list(String companyId) async =>
-      rows.values.where((row) => row['company_id'] == companyId).toList();
+  Future<List<Map<String, dynamic>>> list(String companyId, {int limit = 500, int offset = 0}) async =>
+      rows.values.where((row) => row['company_id'] == companyId).skip(offset).take(limit).toList();
 
   @override
   Future<void> cacheRemote(Map<String, dynamic> expense, String companyId) async {
@@ -58,6 +58,7 @@ void main() {
     final mock = MockClient((request) async {
       expect(request.method, 'GET');
       expect(request.url.path, '/api/v1/companies/company-1/expenses');
+      expect(request.url.queryParameters, {'limit': '250', 'offset': '0'});
       return http.Response(
         jsonEncode([
           {
@@ -80,6 +81,43 @@ void main() {
     expect(rows, hasLength(1));
     expect(rows.single['amount_minor'], 125000);
     expect(rows.single['sync_state'], 'synced');
+    api.close();
+  });
+
+
+  test('ExpensesRepository requests validated pages', () async {
+    final mock = MockClient((request) async {
+      expect(request.url.queryParameters, {'limit': '25', 'offset': '50'});
+      return http.Response(jsonEncode([
+        {
+          'id': 'expense-page-51',
+          'category': 'Rent',
+          'description': 'Paged expense',
+          'amount_minor': 9000,
+          'payment_method': 'cash',
+        }
+      ]), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final local = _MemoryExpensesStore();
+    final repository = ExpensesRepository(api, local: local);
+
+    final rows = await repository.list('company-1', limit: 25, offset: 50);
+
+    expect(rows, hasLength(1));
+    expect(rows.single['id'], 'expense-page-51');
+    await expectLater(
+      repository.list('company-1', limit: 0),
+      throwsArgumentError,
+    );
+    await expectLater(
+      repository.list('company-1', limit: 251),
+      throwsArgumentError,
+    );
+    await expectLater(
+      repository.list('company-1', offset: -1),
+      throwsArgumentError,
+    );
     api.close();
   });
 
