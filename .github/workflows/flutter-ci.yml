@@ -44,6 +44,50 @@ jobs:
         run: flutter test
       - name: Generate Android platform
         run: flutter create --platforms=android --org com.smartshopmanager .
+      - name: Validate API base URL
+        shell: bash
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url }}
+        run: |
+          if [ -z "$API_BASE_URL" ]; then
+            echo "No API endpoint supplied; the release will use local-only mode."
+            exit 0
+          fi
+          python - <<'PY'
+          import os
+          import sys
+          from urllib.parse import urlsplit
+
+          value = os.environ["API_BASE_URL"]
+          try:
+              parsed = urlsplit(value)
+              port = parsed.port
+          except ValueError as exc:
+              print(f"Invalid API_BASE_URL: {exc}", file=sys.stderr)
+              raise SystemExit(1)
+
+          valid = (
+              value == value.strip()
+              and parsed.scheme == "https"
+              and bool(parsed.hostname)
+              and parsed.username is None
+              and parsed.password is None
+              and parsed.path in ("", "/")
+              and not parsed.query
+              and not parsed.fragment
+              and "*" not in value
+              and not any(char.isspace() for char in value)
+              and (port is None or 1 <= port <= 65535)
+          )
+          if not valid:
+              print(
+                  "API_BASE_URL must be a plain HTTPS origin without credentials, "
+                  "path, query, fragment, wildcard, or whitespace.",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          print("API_BASE_URL accepted as a valid HTTPS origin.")
+          PY
       - name: Build Android release APK
         shell: bash
         env:
@@ -51,15 +95,8 @@ jobs:
         run: |
           build_args=(--release)
           if [ -n "$API_BASE_URL" ]; then
-            case "$API_BASE_URL" in
-              https://*) ;;
-              *) echo "API_BASE_URL must use HTTPS"; exit 1 ;;
-            esac
-            if [[ "$API_BASE_URL" == *" "* || "$API_BASE_URL" == *"*" ]]; then
-              echo "API_BASE_URL contains invalid characters"; exit 1
-            fi
             build_args+=(--dart-define=API_BASE_URL="$API_BASE_URL")
-            echo "Building remote-connected APK for the supplied HTTPS API endpoint."
+            echo "Building remote-connected APK for the validated HTTPS API endpoint."
           else
             echo "Building local-mode APK. It will not connect to a central API until rebuilt with api_base_url."
           fi
