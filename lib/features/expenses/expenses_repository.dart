@@ -29,7 +29,7 @@ class ExpensesRepository {
       final localRows = await _local.list(companyId, limit: 10000, offset: 0);
       final pendingRows = localRows
           .where((row) => row['sync_state'] == 'pending')
-          .toList(growable: false)
+          .toList(growable: true)
         ..sort((a, b) {
           final aDate = DateTime.tryParse(a['created_at']?.toString() ?? '') ??
               DateTime.fromMillisecondsSinceEpoch(0);
