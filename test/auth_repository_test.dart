@@ -68,6 +68,8 @@ void main() {
           'password': 'correct-password',
           'company_name': 'Main Store',
           'base_currency': 'GBP',
+          'organization_type': 'company',
+          'business_activity': 'general',
         },
       );
       return http.Response(
@@ -83,6 +85,8 @@ void main() {
       email: 'Owner@Example.com',
       password: 'correct-password',
       companyName: ' Main Store ',
+      organizationType: 'company',
+      businessActivity: 'general',
     );
     expect(await session.readAccessToken(), 'new-token');
     api.close();
