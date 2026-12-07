@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..accounting_service import ensure_default_chart, post_system_journal
 from ..database import get_db
+from ..idempotency import lock_idempotency_scope
 from ..dependencies import get_current_user, require_company_membership
 from ..finance_models import CashAccount, CashTransaction
 from ..commerce_models import IdempotencyRecord
@@ -128,6 +129,7 @@ def create_cash_account(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
 
     def replay_if_present():
         if idempotency_key is None:
@@ -243,6 +245,7 @@ def create_cash_transaction(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
 
     def replay_if_present():
         if idempotency_key is None:
