@@ -114,7 +114,7 @@ void main() {
       expect(request.url.path, '/api/v1/companies/company-1/reports/summary.csv');
       expect(request.headers['accept'], 'text/csv');
       expect(request.headers['authorization'], 'Bearer report-token');
-      return http.Response('\uFEFFالمؤشر,القيمة\nإجمالي المبيعات,2500', 200);
+      return http.Response('\uFEFFالمؤشر,القيمة\nإجمالي المبيعات,2500', 200, encoding: utf8);
     });
     final client = ApiClient(
       baseUrl: 'https://api.example.test',
