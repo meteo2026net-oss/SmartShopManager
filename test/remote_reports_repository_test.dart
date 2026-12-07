@@ -138,4 +138,32 @@ void main() {
     api.close();
   });
 
+
+  test('RemoteReportsRepository sends inclusive date range filters', () async {
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async {
+        expect(request.url.queryParameters['branch_id'], 'branch-1');
+        expect(request.url.queryParameters['date_from'], '2026-12-01');
+        expect(request.url.queryParameters['date_to'], '2026-12-07');
+        return http.Response(jsonEncode({'sales_count': 2}), 200);
+      }),
+    );
+    final repository = RemoteReportsRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {},
+      cacheReader: (key) async => null,
+    );
+
+    final summary = await repository.summary(
+      'company-1',
+      branchId: 'branch-1',
+      dateFrom: DateTime(2026, 12, 1),
+      dateTo: DateTime(2026, 12, 7),
+    );
+
+    expect(summary['sales_count'], 2);
+    api.close();
+  });
+
 }
