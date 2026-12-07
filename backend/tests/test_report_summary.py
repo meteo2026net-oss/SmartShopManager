@@ -121,6 +121,7 @@ def test_report_summary_aggregates_company_commerce_and_branch_data():
     )
     assert csv_report.status_code == 200, csv_report.text
     assert "text/csv" in csv_report.headers["content-type"]
+    assert csv_report.content.startswith(b"\\xef\\xbb\\xbf")
     assert "إجمالي المبيعات" in csv_report.text
     assert "2000" in csv_report.text
     assert "المبالغ المستحقة" in csv_report.text
