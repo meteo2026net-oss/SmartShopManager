@@ -31,9 +31,38 @@ class ExpensesRepository {
       );
       final items = response['items'];
       if (items is List) {
-        for (final item in items.whereType<Map<String, dynamic>>()) {
+        final remoteRows = items
+            .whereType<Map<String, dynamic>>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList(growable: true);
+        for (final item in remoteRows) {
           await _local.cacheRemote(item, companyId);
         }
+
+        // Pending local expenses are prepended only to the first server page.
+        // Applying a server offset to the local cache would shift page
+        // boundaries and could silently omit records from later pages.
+        if (offset == 0) {
+          final localRows = await _local.list(companyId, limit: 500, offset: 0);
+          final pendingRows = localRows
+              .where((row) => row['sync_state'] == 'pending')
+              .where((row) => !remoteRows.any((remote) => remote['id'] == row['id']))
+              .toList();
+          remoteRows.addAll(pendingRows);
+          remoteRows.sort((a, b) {
+            final aDate = DateTime.tryParse(a['created_at']?.toString() ?? '') ??
+                DateTime.fromMillisecondsSinceEpoch(0);
+            final bDate = DateTime.tryParse(b['created_at']?.toString() ?? '') ??
+                DateTime.fromMillisecondsSinceEpoch(0);
+            final byDate = bDate.compareTo(aDate);
+            if (byDate != 0) return byDate;
+            return (b['id']?.toString() ?? '').compareTo(a['id']?.toString() ?? '');
+          });
+          if (remoteRows.length > limit) {
+            remoteRows.removeRange(limit, remoteRows.length);
+          }
+        }
+        return remoteRows;
       }
     } catch (_) {
       // The local ledger remains available while offline or during API outages.
