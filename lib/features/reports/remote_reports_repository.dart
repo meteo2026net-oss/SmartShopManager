@@ -30,7 +30,7 @@ class RemoteReportsRepository {
     if (dateTo != null) queryParameters['date_to'] = dateOnly(dateTo);
     final query = queryParameters.isEmpty
         ? ''
-        : '?\${Uri(queryParameters: queryParameters).query}';
+        : '?${Uri(queryParameters: queryParameters).query}';
     final path = '/api/v1/companies/$companyId/reports/summary$query';
     final key = '$companyId|$path';
     try {
