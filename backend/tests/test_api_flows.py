@@ -483,6 +483,15 @@ def test_sales_history_has_stable_offset_pagination_and_validates_bounds():
         ).one()
         warehouse_id = str(warehouse.id)
 
+    receipt = client.post(
+        f"/api/v1/companies/{company_id}/stock/receipts",
+        headers=headers,
+        json={"branch_id": branch["id"], "warehouse_id": warehouse_id,
+              "product_id": product.json()["id"], "quantity": 3,
+              "reference": "SALES-PAGE-RECEIPT"},
+    )
+    assert receipt.status_code == 201, receipt.text
+
     for number in ("PAGE-SALE-A", "PAGE-SALE-B", "PAGE-SALE-C"):
         created = client.post(
             f"/api/v1/companies/{company_id}/sales",
