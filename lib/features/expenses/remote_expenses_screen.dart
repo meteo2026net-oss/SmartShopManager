@@ -41,17 +41,20 @@ class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
   }
 
   Future<_ExpenseData> _load() async {
+    final generation = _expenseRequestGeneration;
     final values = await Future.wait([
       widget.repository.list(widget.companyId, limit: _expensePageSize, offset: 0),
       widget.loadBranches(),
     ]);
-    _expenseOffset = values[0].length;
-    _hasMoreExpenses = values[0].length == _expensePageSize;
-    _additionalExpenses.clear();
-    _knownExpenseIds
-      ..clear()
-      ..addAll(values[0].map((row) => row['id'].toString()));
-    _loadingMoreExpenses = false;
+    if (generation == _expenseRequestGeneration) {
+      _expenseOffset = values[0].length;
+      _hasMoreExpenses = values[0].length == _expensePageSize;
+      _additionalExpenses.clear();
+      _knownExpenseIds
+        ..clear()
+        ..addAll(values[0].map((row) => row['id'].toString()));
+      _loadingMoreExpenses = false;
+    }
     return _ExpenseData(expenses: values[0], branches: values[1]);
   }
 
