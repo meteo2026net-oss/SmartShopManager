@@ -33,7 +33,10 @@ class ExpensesRepository {
       if (items is List) {
         final remoteRows = items
             .whereType<Map<String, dynamic>>()
-            .map((item) => Map<String, dynamic>.from(item))
+            .map((item) => {
+                  ...Map<String, dynamic>.from(item),
+                  'sync_state': item['sync_state'] ?? 'synced',
+                })
             .toList(growable: true);
         for (final item in remoteRows) {
           await _local.cacheRemote(item, companyId);
