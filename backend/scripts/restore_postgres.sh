@@ -24,5 +24,5 @@ fi
 echo "WARNING: this replaces objects in the target smartshop database."
 echo "Stop application writes and confirm you selected the intended environment."
 docker compose exec -T db pg_restore --list < "$ARCHIVE" >/dev/null
-docker compose exec -T db pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error -U shop -d smartshop < "$ARCHIVE"
+docker compose exec -T db pg_restore --single-transaction --clean --if-exists --no-owner --no-privileges --exit-on-error -U shop -d smartshop < "$ARCHIVE"
 echo "Restore command completed. Verify migrations, health, row counts, and critical workflows before reopening traffic."
