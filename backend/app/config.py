@@ -34,6 +34,7 @@ class Settings(BaseSettings):
                 parsed = urlsplit(origin)
                 if (
                     origin == "*"
+                    or "*" in parsed.netloc
                     or parsed.scheme != "https"
                     or not parsed.netloc
                     or parsed.path not in ("", "/")
