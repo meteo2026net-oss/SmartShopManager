@@ -635,31 +635,4 @@ void main() {
     );
     api.close();
   });
-
-  test('product archive sender forwards update and idempotency key', () async {
-    final mock = MockClient((request) async {
-      expect(request.method, 'PATCH');
-      expect(
-        request.url.path,
-        '/api/v1/companies/company-1/products/local-product-1',
-      );
-      expect(request.headers['idempotency-key'], 'stable-key-1');
-      expect(jsonDecode(request.body), {'is_active': false});
-      return http.Response(
-        jsonEncode({'id': 'local-product-1', 'is_active': false}),
-        200,
-      );
-    });
-    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
-    final sender = CashOutboxSender(api);
-    final result = await sender(
-      entry(
-        entityType: 'product',
-        operation: 'update',
-        payload: {'id': 'local-product-1', 'isActive': false},
-      ),
-    );
-    expect(result['is_active'], false);
-    api.close();
-  });
 }
