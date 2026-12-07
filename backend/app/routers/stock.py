@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..idempotency import lock_idempotency_scope
 from ..dependencies import get_current_user, require_company_membership
 from ..models import Branch, Product, StockMovement, User, Warehouse
 from ..commerce_models import IdempotencyRecord
@@ -200,6 +201,7 @@ def adjust_stock(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
         replay = _existing_idempotency(db, company_id, user.id, endpoint, idempotency_key, request_hash)
         if replay is not None:
             return replay
@@ -262,6 +264,7 @@ def transfer_stock(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
         replay = _existing_idempotency(db, company_id, user.id, endpoint, idempotency_key, request_hash)
         if replay is not None:
             return replay
@@ -337,6 +340,7 @@ def receive_stock(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
         replay = _existing_idempotency(db, company_id, user.id, endpoint, idempotency_key, request_hash)
         if replay is not None:
             return replay
