@@ -27,6 +27,15 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
   late Future<_OperationsData> _future;
   late final TabController _tabs;
   static const int _movementPageSize = 50;
+  static const int _historyPageSize = 50;
+  final List<Map<String, dynamic>> _salesRows = [];
+  final List<Map<String, dynamic>> _purchaseRows = [];
+  int _salesOffset = 0;
+  int _purchaseOffset = 0;
+  bool _hasMoreSales = true;
+  bool _hasMorePurchases = true;
+  bool _loadingMoreSales = false;
+  bool _loadingMorePurchases = false;
   final List<Map<String, dynamic>> _movementRows = [];
   int _movementOffset = 0;
   bool _hasMoreMovements = true;
@@ -53,8 +62,16 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
     final values = await Future.wait<dynamic>([
       widget.repository.branches(widget.companyId),
       widget.repository.products(widget.companyId),
-      widget.repository.sales(widget.companyId),
-      widget.repository.purchases(widget.companyId),
+      widget.repository.sales(
+        widget.companyId,
+        limit: _historyPageSize,
+        offset: 0,
+      ),
+      widget.repository.purchases(
+        widget.companyId,
+        limit: _historyPageSize,
+        offset: 0,
+      ),
       widget.repository.stock(widget.companyId),
       widget.repository.allWarehouses(widget.companyId),
       widget.repository.stockMovements(
@@ -66,8 +83,20 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       ),
       widget.repository.pendingPaymentTotals(widget.companyId),
     ]);
+    final sales = (values[2] as List).cast<Map<String, dynamic>>();
+    final purchases = (values[3] as List).cast<Map<String, dynamic>>();
     final movements = (values[6] as List).cast<Map<String, dynamic>>();
     if (requestGeneration == _movementRequestGeneration) {
+      _salesRows
+        ..clear()
+        ..addAll(sales);
+      _purchaseRows
+        ..clear()
+        ..addAll(purchases);
+      _salesOffset = sales.length;
+      _purchaseOffset = purchases.length;
+      _hasMoreSales = sales.length == _historyPageSize;
+      _hasMorePurchases = purchases.length == _historyPageSize;
       _movementRows
         ..clear()
         ..addAll(movements);
@@ -87,12 +116,80 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
 
   void _refresh() {
     setState(() {
+      _salesOffset = 0;
+      _purchaseOffset = 0;
+      _hasMoreSales = true;
+      _hasMorePurchases = true;
+      _loadingMoreSales = false;
+      _loadingMorePurchases = false;
+      _salesRows.clear();
+      _purchaseRows.clear();
       _movementOffset = 0;
       _hasMoreMovements = true;
       _loadingMoreMovements = false;
       _movementRows.clear();
       _future = _load();
     });
+  }
+
+  Future<void> _loadMoreSales() async {
+    if (_loadingMoreSales || !_hasMoreSales) return;
+    final requestGeneration = _movementRequestGeneration;
+    setState(() => _loadingMoreSales = true);
+    try {
+      final next = await widget.repository.sales(
+        widget.companyId,
+        limit: _historyPageSize,
+        offset: _salesOffset,
+      );
+      if (!mounted || requestGeneration != _movementRequestGeneration) return;
+      final knownIds = _salesRows.map((row) => row['id'].toString()).toSet();
+      setState(() {
+        for (final row in next) {
+          if (knownIds.add(row['id'].toString())) _salesRows.add(row);
+        }
+        _salesOffset += next.length;
+        _hasMoreSales = next.length == _historyPageSize;
+        _loadingMoreSales = false;
+      });
+    } catch (error) {
+      if (mounted && requestGeneration == _movementRequestGeneration) {
+        setState(() => _loadingMoreSales = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحميل المزيد من المبيعات: ' + error.toString())),
+        );
+      }
+    }
+  }
+
+  Future<void> _loadMorePurchases() async {
+    if (_loadingMorePurchases || !_hasMorePurchases) return;
+    final requestGeneration = _movementRequestGeneration;
+    setState(() => _loadingMorePurchases = true);
+    try {
+      final next = await widget.repository.purchases(
+        widget.companyId,
+        limit: _historyPageSize,
+        offset: _purchaseOffset,
+      );
+      if (!mounted || requestGeneration != _movementRequestGeneration) return;
+      final knownIds = _purchaseRows.map((row) => row['id'].toString()).toSet();
+      setState(() {
+        for (final row in next) {
+          if (knownIds.add(row['id'].toString())) _purchaseRows.add(row);
+        }
+        _purchaseOffset += next.length;
+        _hasMorePurchases = next.length == _historyPageSize;
+        _loadingMorePurchases = false;
+      });
+    } catch (error) {
+      if (mounted && requestGeneration == _movementRequestGeneration) {
+        setState(() => _loadingMorePurchases = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحميل المزيد من المشتريات: ' + error.toString())),
+        );
+      }
+    }
   }
 
   Future<void> _loadMoreMovements() async {
@@ -646,8 +743,8 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
             label: const Text('فاتورة بيع جديدة'),
           ),
           const SizedBox(height: 8),
-          if (data.sales.isEmpty) const ListTile(title: Text('لا توجد فواتير بيع بعد')),
-          for (final row in data.sales)
+          if (_salesRows.isEmpty) const ListTile(title: Text('لا توجد فواتير بيع بعد')),
+          for (final row in _salesRows)
             Card(
               child: ListTile(
                 leading: const Icon(Icons.receipt_long),
@@ -690,6 +787,23 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
                 ),
               ),
             ),
+          if (_hasMoreSales || _loadingMoreSales)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: OutlinedButton.icon(
+                  onPressed: _loadingMoreSales ? null : _loadMoreSales,
+                  icon: _loadingMoreSales
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.expand_more),
+                  label: Text(_loadingMoreSales ? 'جارٍ تحميل المبيعات...' : 'تحميل المزيد من المبيعات'),
+                ),
+              ),
+            ),
         ],
       );
 
@@ -702,8 +816,8 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
             label: const Text('أمر شراء جديد'),
           ),
           const SizedBox(height: 8),
-          if (data.purchases.isEmpty) const ListTile(title: Text('لا توجد أوامر شراء بعد')),
-          for (final row in data.purchases)
+          if (_purchaseRows.isEmpty) const ListTile(title: Text('لا توجد أوامر شراء بعد')),
+          for (final row in _purchaseRows)
             Card(
               child: ListTile(
                 leading: const Icon(Icons.inventory_2_outlined),
@@ -718,6 +832,23 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
                         onPressed: () => _receive(row),
                         icon: const Icon(Icons.move_to_inbox_outlined),
                       ),
+              ),
+            ),
+          if (_hasMorePurchases || _loadingMorePurchases)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: OutlinedButton.icon(
+                  onPressed: _loadingMorePurchases ? null : _loadMorePurchases,
+                  icon: _loadingMorePurchases
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.expand_more),
+                  label: Text(_loadingMorePurchases ? 'جارٍ تحميل المشتريات...' : 'تحميل المزيد من المشتريات'),
+                ),
               ),
             ),
         ],
