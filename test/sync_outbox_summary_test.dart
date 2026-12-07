@@ -6,6 +6,7 @@ void main() {
     test('aggregates known states and groups dead letters by entity type', () {
       final summary = summarizeOutboxStateRows([
         {'state': 'pending', 'entity_type': 'sale', 'total': 2},
+        {'state': 'sending', 'entity_type': 'sale', 'total': 1},
         {'state': 'retry', 'entity_type': 'expense', 'total': 3},
         {'state': 'dead', 'entity_type': 'sale', 'total': 2},
         {'state': 'dead', 'entity_type': 'expense', 'total': 1},
@@ -13,12 +14,12 @@ void main() {
       ]);
 
       expect(summary['pending'], 2);
+      expect(summary['sending'], 1);
       expect(summary['retry'], 3);
       expect(summary['dead'], 3);
       expect(summary['dead:sale'], 2);
       expect(summary['dead:expense'], 1);
       expect(summary['synced'], 9);
-      expect(summary['sending'], 0);
     });
 
     test('ignores unknown states, missing entity types and non-positive totals', () {
@@ -32,6 +33,19 @@ void main() {
       expect(summary['dead'], 0);
       expect(summary['pending'], 0);
       expect(summary.containsKey('dead:sale'), isFalse);
+    });
+
+    test('returns all expected counters for an empty query result', () {
+      expect(
+        summarizeOutboxStateRows(const []),
+        {
+          'pending': 0,
+          'sending': 0,
+          'retry': 0,
+          'dead': 0,
+          'synced': 0,
+        },
+      );
     });
   });
 }
