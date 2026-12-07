@@ -1,0 +1,146 @@
+// ignore_for_file: deprecated_member_use, require_trailing_commas
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:smart_shop_manager/core/network/api_client.dart';
+import 'package:smart_shop_manager/features/commerce/remote_operations_repository.dart';
+import 'package:smart_shop_manager/features/commerce/remote_operations_screen.dart';
+
+void main() {
+  testWidgets('inventory movement history loads the next page', (tester) async {
+    final repository = _FakeRemoteOperationsRepository();
+    await tester.pumpWidget(MaterialApp(
+      home: RemoteOperationsScreen(
+        companyId: 'company-1',
+        currencyCode: 'USD',
+        repository: repository,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('المخزون').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('حركة 49'), findsOneWidget);
+    expect(find.text('تحميل المزيد من الحركات'), findsOneWidget);
+
+    await tester.tap(find.text('تحميل المزيد من الحركات'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('حركة 50'), findsOneWidget);
+    expect(repository.movementRequests, contains(
+      (limit: 50, offset: 50, warehouseId: null, productId: null),
+    ));
+  });
+
+  testWidgets('inventory movement filters restart pagination with selected warehouse', (tester) async {
+    final repository = _FakeRemoteOperationsRepository();
+    await tester.pumpWidget(MaterialApp(
+      home: RemoteOperationsScreen(
+        companyId: 'company-1',
+        currencyCode: 'USD',
+        repository: repository,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('المخزون').first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('كل المستودعات'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مستودع أ').last);
+    await tester.pumpAndSettle();
+
+    expect(repository.movementRequests.last, (
+      limit: 50,
+      offset: 0,
+      warehouseId: 'warehouse-a',
+      productId: null,
+    ));
+  });
+}
+
+class _FakeRemoteOperationsRepository extends RemoteOperationsRepository {
+  _FakeRemoteOperationsRepository()
+      : super(ApiClient(
+          baseUrl: 'https://api.example.test',
+          client: MockClient((_) async => http.Response('{}', 200)),
+        ));
+
+  final movementRequests = <
+      ({int limit, int offset, String? warehouseId, String? productId})>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> branches(String companyId) async => [
+        {'id': 'branch-a', 'name': 'فرع أ'},
+      ];
+
+  @override
+  Future<List<Map<String, dynamic>>> products(String companyId) async => [
+        {'id': 'product-a', 'name': 'منتج أ'},
+      ];
+
+  @override
+  Future<List<Map<String, dynamic>>> sales(String companyId) async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> purchases(String companyId) async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> stock(String companyId) async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> allWarehouses(String companyId) async => [
+        {'id': 'warehouse-a', 'name': 'مستودع أ', 'branch_id': 'branch-a'},
+      ];
+
+  @override
+  Future<Map<String, int>> pendingPaymentTotals(String companyId) async => {};
+
+  @override
+  Future<List<Map<String, dynamic>>> stockMovements(
+    String companyId, {
+    String? warehouseId,
+    String? productId,
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    movementRequests.add((
+      limit: limit,
+      offset: offset,
+      warehouseId: warehouseId,
+      productId: productId,
+    ));
+    if (offset == 0) {
+      return List.generate(
+        50,
+        (index) => {
+          'id': 'movement-$index',
+          'product_name': 'حركة $index',
+          'sku': 'SKU-$index',
+          'warehouse_name': 'مستودع أ',
+          'movement_type': 'receipt',
+          'quantity_delta': 1,
+          'created_at': '2026-12-07T00:00:00Z',
+        },
+      );
+    }
+    if (offset == 50) {
+      return [
+        {
+          'id': 'movement-50',
+          'product_name': 'حركة 50',
+          'sku': 'SKU-50',
+          'warehouse_name': 'مستودع أ',
+          'movement_type': 'receipt',
+          'quantity_delta': 1,
+          'created_at': '2026-12-07T00:01:00Z',
+        },
+      ];
+    }
+    return [];
+  }
+}
