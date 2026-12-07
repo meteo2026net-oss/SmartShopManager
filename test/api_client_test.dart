@@ -67,6 +67,35 @@ void main() {
     },
   );
 
+
+  test('ApiClient maps non-JSON gateway errors to ApiException', () async {
+    final mock = MockClient(
+      (_) async => http.Response(
+        '<html><body>Bad Gateway</body></html>',
+        502,
+        headers: {'content-type': 'text/html'},
+      ),
+    );
+    final client = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: mock,
+    );
+
+    await expectLater(
+      client.get('/api/v1/companies'),
+      throwsA(
+        isA<ApiException>()
+            .having((error) => error.statusCode, 'statusCode', 502)
+            .having(
+              (error) => error.message,
+              'message',
+              'Server returned a non-JSON error response',
+            ),
+      ),
+    );
+    client.close();
+  });
+
   test('ApiClient supports authenticated PATCH JSON requests', () async {
     final mock = MockClient((request) async {
       expect(request.method, 'PATCH');
