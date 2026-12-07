@@ -80,3 +80,5 @@
 - سجل المبيعات في API يدعم limit/offset بترتيب ثابت، مع حدود طلبات واختبارات تمنع تداخل الصفحات؛ مستودع Flutter يمرر حجم الصفحة والإزاحة مع تضمينهما في مفتاح التخزين المؤقت.
 - سجل أوامر الشراء يدعم أيضاً limit/offset بترتيب ثابت، واختبارات الصفحات وحدود الطلبات، ومستودع Flutter يحفظ صفحات الاستعلام منفصلة في التخزين المؤقت.
 - واجهتا المبيعات والمشتريات تعرضان أول 50 سجلاً ثم تتيحان تحميل المزيد عند الطلب، مع منع تكرار السجلات عند تداخل الصفحات وحماية الطلبات القديمة عند التحديث.\n
+
+- [ ] Verify repair-history pagination (`limit` 1–250, non-negative `offset`) and stable page ordering in backend integration and Flutter repository tests; the screen's current default remains compatible with its existing full-list behavior.
