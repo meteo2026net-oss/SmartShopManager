@@ -16,8 +16,21 @@ class RemoteReportsRepository {
   final Future<void> Function(String companyId, String key, Object payload)? _cacheWriter;
   final Future<Object?> Function(String key)? _cacheReader;
 
-  Future<Map<String, dynamic>> summary(String companyId, {String? branchId}) async {
-    final query = branchId == null ? '' : '?branch_id=$branchId';
+  Future<Map<String, dynamic>> summary(
+    String companyId, {
+    String? branchId,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+  }) async {
+    final queryParameters = <String, String>{};
+    if (branchId != null) queryParameters['branch_id'] = branchId;
+    String dateOnly(DateTime value) =>
+        '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+    if (dateFrom != null) queryParameters['date_from'] = dateOnly(dateFrom);
+    if (dateTo != null) queryParameters['date_to'] = dateOnly(dateTo);
+    final query = queryParameters.isEmpty
+        ? ''
+        : '?\${Uri(queryParameters: queryParameters).query}';
     final path = '/api/v1/companies/$companyId/reports/summary$query';
     final key = '$companyId|$path';
     try {
