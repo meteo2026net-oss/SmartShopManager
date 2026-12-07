@@ -11,7 +11,7 @@ from ..idempotency import lock_idempotency_scope
 from ..dependencies import get_current_user, require_company_membership
 from ..models import Product, User
 from ..commerce_models import IdempotencyRecord
-from ..schemas import ProductCreate, ProductRead
+from ..schemas import ProductActiveUpdate, ProductCreate, ProductRead
 
 router = APIRouter(tags=["catalog"])
 
@@ -95,4 +95,59 @@ def create_product(
             if prior is not None:
                 raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request") from None
         raise HTTPException(status_code=409, detail="SKU already exists in this company") from None
+    return response
+
+
+
+@router.patch("/companies/{company_id}/products/{product_id}", response_model=ProductRead)
+def update_product_active(
+    company_id: uuid.UUID,
+    product_id: uuid.UUID,
+    payload: ProductActiveUpdate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager"})
+    endpoint = f"PATCH:/companies/{company_id}/products/{product_id}/active"
+    request_hash = hashlib.sha256(json.dumps(
+        payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")).hexdigest() if idempotency_key else None
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
+        prior = db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.company_id == company_id,
+            IdempotencyRecord.user_id == user.id,
+            IdempotencyRecord.endpoint == endpoint,
+            IdempotencyRecord.key == idempotency_key,
+        ))
+        if prior is not None:
+            if prior.request_hash != request_hash:
+                raise HTTPException(status_code=409, detail="Idempotency key was already used with a different request")
+            if prior.response_json is None:
+                raise HTTPException(status_code=409, detail="An identical request is still being processed")
+            return prior.response_json
+
+    product = db.scalar(select(Product).where(
+        Product.id == product_id,
+        Product.company_id == company_id,
+    ).with_for_update())
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    product.is_active = payload.is_active
+    response = {
+        "id": str(product.id), "company_id": str(product.company_id),
+        "sku": product.sku, "name": product.name, "barcode": product.barcode,
+        "unit_price_minor": product.unit_price_minor,
+        "cost_price_minor": product.cost_price_minor, "is_active": product.is_active,
+    }
+    if idempotency_key is not None:
+        db.add(IdempotencyRecord(
+            company_id=company_id, user_id=user.id, endpoint=endpoint,
+            key=idempotency_key, request_hash=request_hash, response_json=response,
+        ))
+    db.commit()
     return response
