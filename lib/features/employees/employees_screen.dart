@@ -22,6 +22,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
   late Future<List<Map<String, dynamic>>> _future;
   static const _roles = [
     'manager',
+    'sales_manager',
     'cashier',
     'stock_clerk',
     'technician',
@@ -165,6 +166,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
       'owner': 'مالك',
       'admin': 'مدير النظام',
       'manager': 'مدير فرع',
+      'sales_manager': 'مدير المبيعات',
       'cashier': 'كاشير',
       'stock_clerk': 'مسؤول مخزون',
       'technician': 'فني صيانة',
