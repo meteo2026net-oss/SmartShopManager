@@ -654,6 +654,39 @@ void main() {
   });
 
 
+
+  test('RemoteOperationsRepository requests stock movement pages and validates bounds', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.queryParameters['limit'], '40');
+      expect(request.url.queryParameters['offset'], '80');
+      expect(request.url.queryParameters['warehouse_id'], 'warehouse-7');
+      expect(request.url.queryParameters['product_id'], 'product-9');
+      return http.Response(jsonEncode([
+        {'id': 'movement-page-1', 'movement_type': 'receipt'},
+      ]), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = RemoteOperationsRepository(api);
+    final rows = await repository.stockMovements(
+      'company-1',
+      warehouseId: 'warehouse-7',
+      productId: 'product-9',
+      limit: 40,
+      offset: 80,
+    );
+    expect(rows.single['id'], 'movement-page-1');
+    await expectLater(
+      repository.stockMovements('company-1', limit: 0),
+      throwsArgumentError,
+    );
+    await expectLater(
+      repository.stockMovements('company-1', offset: -1),
+      throwsArgumentError,
+    );
+    api.close();
+  });
+
 }
 
 class _RecordingOutbox implements SyncOutboxRepository {
