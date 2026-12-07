@@ -13,6 +13,8 @@ class RegisterRequest(BaseModel):
     password: Password
     company_name: str = Field(min_length=2, max_length=200)
     base_currency: str = Field(default="GBP", min_length=3, max_length=3, pattern=r"^[A-Za-z]{3}$")
+    organization_type: str = Field(default="company", pattern=r"^(company|institution|center|store|clinic|other)$")
+    business_activity: str = Field(default="general", min_length=2, max_length=80)
 
     @field_validator("display_name", "company_name", mode="before")
     @classmethod
@@ -74,6 +76,8 @@ class CompanyRead(BaseModel):
     id: uuid.UUID
     name: str
     base_currency: str
+    organization_type: str
+    business_activity: str
     is_active: bool
     model_config = ConfigDict(from_attributes=True)
 
