@@ -151,6 +151,111 @@ void main() {
     api.close();
   });
 
+  test('ExpensesRepository reserves page slots for pending rows before remote rows', () async {
+    final local = _MemoryExpensesStore();
+    local.rows['pending-a'] = {
+      'id': 'pending-a',
+      'company_id': 'company-1',
+      'category': 'Offline',
+      'description': 'First pending expense',
+      'amount_minor': 100,
+      'payment_method': 'cash',
+      'sync_state': 'pending',
+      'created_at': '2026-12-07T12:00:00Z',
+    };
+    local.rows['pending-b'] = {
+      'id': 'pending-b',
+      'company_id': 'company-1',
+      'category': 'Offline',
+      'description': 'Second pending expense',
+      'amount_minor': 200,
+      'payment_method': 'cash',
+      'sync_state': 'pending',
+      'created_at': '2026-12-07T11:00:00Z',
+    };
+    final mock = MockClient((request) async {
+      expect(request.url.queryParameters, {'limit': '1', 'offset': '0'});
+      return http.Response(jsonEncode([
+        {
+          'id': 'remote-a',
+          'category': 'Rent',
+          'description': 'First remote expense',
+          'amount_minor': 9000,
+          'payment_method': 'cash',
+          'created_at': '2026-12-06T10:00:00Z',
+        }
+      ]), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = ExpensesRepository(api, local: local);
+
+    final rows = await repository.list('company-1', limit: 3, offset: 0);
+
+    expect(rows.map((row) => row['id']), [
+      'pending-a',
+      'pending-b',
+      'remote-a',
+    ]);
+    api.close();
+  });
+
+  test('ExpensesRepository starts remote pagination after pending prefix', () async {
+    final local = _MemoryExpensesStore();
+    local.rows['pending-a'] = {
+      'id': 'pending-a',
+      'company_id': 'company-1',
+      'category': 'Offline',
+      'description': 'First pending expense',
+      'amount_minor': 100,
+      'payment_method': 'cash',
+      'sync_state': 'pending',
+      'created_at': '2026-12-07T12:00:00Z',
+    };
+    local.rows['pending-b'] = {
+      'id': 'pending-b',
+      'company_id': 'company-1',
+      'category': 'Offline',
+      'description': 'Second pending expense',
+      'amount_minor': 200,
+      'payment_method': 'cash',
+      'sync_state': 'pending',
+      'created_at': '2026-12-07T11:00:00Z',
+    };
+    final mock = MockClient((request) async {
+      expect(request.url.queryParameters, {'limit': '3', 'offset': '0'});
+      return http.Response(jsonEncode([
+        {
+          'id': 'remote-a',
+          'category': 'Rent',
+          'description': 'First remote expense',
+          'amount_minor': 9000,
+          'payment_method': 'cash',
+        },
+        {
+          'id': 'remote-b',
+          'category': 'Rent',
+          'description': 'Second remote expense',
+          'amount_minor': 9100,
+          'payment_method': 'cash',
+        },
+        {
+          'id': 'remote-c',
+          'category': 'Rent',
+          'description': 'Third remote expense',
+          'amount_minor': 9200,
+          'payment_method': 'cash',
+        },
+      ]), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = ExpensesRepository(api, local: local);
+
+    final rows = await repository.list('company-1', limit: 3, offset: 2);
+
+    expect(rows.map((row) => row['id']), ['remote-a', 'remote-b', 'remote-c']);
+    api.close();
+  });
+
   test('ExpensesRepository creates locally without requiring network access', () async {
     final mock = MockClient((request) async {
       fail('Local expense creation must not require an immediate network request');
