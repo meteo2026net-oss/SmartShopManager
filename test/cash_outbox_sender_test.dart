@@ -573,6 +573,59 @@ void main() {
     api.close();
   });
 
+  test('required string fields are normalized before sending', () async {
+    final mock = MockClient((request) async {
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/sales/invoice-1/payments',
+      );
+      expect(request.headers['idempotency-key'], 'stable-key-1');
+      expect(jsonDecode(request.body), {
+        'amount_minor': 2500,
+        'method': 'bank_transfer',
+        'reference': 'BANK-REF-1',
+      });
+      return http.Response(jsonEncode({'invoice_id': 'invoice-1'}), 201);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final result = await CashOutboxSender(api)(
+      entry(
+        entityType: 'sale_payment',
+        payload: {
+          'invoiceId': ' invoice-1 ',
+          'amountMinor': 2500,
+          'method': ' bank_transfer ',
+          'reference': 'BANK-REF-1',
+        },
+      ),
+    );
+    expect(result['invoice_id'], 'invoice-1');
+    api.close();
+  });
+
+  test('required string fields containing only whitespace are rejected', () async {
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async {
+        fail('Invalid local payload must be rejected before HTTP');
+      }),
+    );
+    expect(
+      () => CashOutboxSender(api)(
+        entry(
+          entityType: 'sale_payment',
+          payload: {
+            'invoiceId': '   ',
+            'amountMinor': 100,
+            'method': 'cash',
+          },
+        ),
+      ),
+      throwsFormatException,
+    );
+    api.close();
+  });
+
   test('unsupported local entities fail explicitly instead of false sync', () async {
     final api = ApiClient(baseUrl: 'https://api.example.test');
     final sender = CashOutboxSender(api);
