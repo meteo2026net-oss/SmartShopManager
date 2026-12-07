@@ -6,6 +6,9 @@ from .database import engine
 
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
+# Shared across all API containers for this application. The transaction-scoped
+# lock serializes startup migrations without holding a session-level lock.
+MIGRATION_LOCK_KEY = 731_945_203_114_009_821
 
 
 def migrate() -> None:
@@ -13,6 +16,13 @@ def migrate() -> None:
         raise RuntimeError("The deployment migration runner requires PostgreSQL")
     migration_files = sorted(MIGRATIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"))
     with engine.begin() as connection:
+        # Multiple replicas may start together during a deployment. Acquire a
+        # PostgreSQL transaction advisory lock before reading the migration
+        # ledger so only one process can apply a given migration at a time.
+        connection.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_key)"),
+            {"lock_key": MIGRATION_LOCK_KEY},
+        )
         connection.execute(text(
             "CREATE TABLE IF NOT EXISTS schema_migrations ("
             "version VARCHAR(80) PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"
