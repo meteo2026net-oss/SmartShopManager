@@ -30,6 +30,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('حركة 50'), findsOneWidget);
+    expect(find.textContaining('حركة 49'), findsOneWidget);
     expect(repository.movementRequests, contains(
       (limit: 50, offset: 50, warehouseId: null, productId: null),
     ));
@@ -130,6 +131,15 @@ class _FakeRemoteOperationsRepository extends RemoteOperationsRepository {
     }
     if (offset == 50) {
       return [
+        {
+          'id': 'movement-49',
+          'product_name': 'حركة 49',
+          'sku': 'SKU-49',
+          'warehouse_name': 'مستودع أ',
+          'movement_type': 'receipt',
+          'quantity_delta': 1,
+          'created_at': '2026-12-07T00:00:00Z',
+        },
         {
           'id': 'movement-50',
           'product_name': 'حركة 50',
