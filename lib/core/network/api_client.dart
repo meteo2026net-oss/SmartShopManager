@@ -18,6 +18,30 @@ class ApiClient {
   final Future<String?> Function()? _tokenProvider;
 
   Future<Map<String, dynamic>> get(String path) => _send('GET', path);
+  Future<String> getText(String path) async {
+    final token = await _tokenProvider?.call();
+    final headers = <String, String>{'Accept': 'text/csv'};
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    final response = await _client
+        .get(_baseUri.resolve(path), headers: headers)
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      var detail = 'Request failed';
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          detail = decoded['detail']?.toString() ?? detail;
+        }
+      } catch (_) {
+        // Keep the generic error when the response is not JSON.
+      }
+      throw ApiException(response.statusCode, detail);
+    }
+    return response.body;
+  }
+
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, dynamic>? body,
