@@ -785,10 +785,19 @@ def create_sales_return(
 
 
 @router.get("/companies/{company_id}/purchases")
-def list_purchases(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_purchases(
+    company_id: uuid.UUID,
+    limit: int = Query(default=100, ge=1, le=250),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db)
-    rows = db.scalars(select(PurchaseOrder).where(PurchaseOrder.company_id == company_id)
-                      .order_by(PurchaseOrder.created_at.desc()).limit(250)).all()
+    rows = db.scalars(
+        select(PurchaseOrder).where(PurchaseOrder.company_id == company_id)
+        .order_by(PurchaseOrder.created_at.desc(), PurchaseOrder.id.desc())
+        .offset(offset).limit(limit)
+    ).all()
     return [{"id": str(row.id), "order_number": row.order_number, "supplier_name": row.supplier_name,
              "status": row.status, "created_at": row.created_at.isoformat()} for row in rows]
 
