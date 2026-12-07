@@ -1,5 +1,5 @@
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -14,9 +14,22 @@ router = APIRouter(tags=["repairs"])
 
 
 @router.get("/companies/{company_id}/repairs", response_model=list[RepairRead])
-def list_repairs(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_repairs(
+    company_id: uuid.UUID,
+    limit: int = Query(default=100, ge=1, le=250),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db)
-    return list(db.scalars(select(RepairOrder).where(RepairOrder.company_id == company_id).order_by(RepairOrder.created_at.desc())).all())
+    statement = (
+        select(RepairOrder)
+        .where(RepairOrder.company_id == company_id)
+        .order_by(RepairOrder.created_at.desc(), RepairOrder.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(db.scalars(statement).all())
 
 
 @router.post("/companies/{company_id}/repairs", response_model=RepairRead, status_code=status.HTTP_201_CREATED)
