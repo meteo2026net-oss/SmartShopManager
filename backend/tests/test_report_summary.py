@@ -129,7 +129,7 @@ def test_report_summary_rejects_unknown_branch_and_other_company_member():
         f"/api/v1/companies/{company_id}/reports/summary",
         headers=other_headers,
     )
-    assert cross_company.status_code == 403
+    assert cross_company.status_code == 404
 
     own_report = client.get(
         f"/api/v1/companies/{other_company_id}/reports/summary",
