@@ -55,6 +55,51 @@ void main() {
     );
   });
 
+  test('RemoteOperationsRepository requests paginated purchase history', () async {
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(
+        request.url.path,
+        '/api/v1/companies/company-1/purchases',
+      );
+      expect(request.url.queryParameters, {'limit': '30', 'offset': '60'});
+      return http.Response(
+        '[{"id":"purchase-61","order_number":"PO-61"}]',
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final repository = RemoteOperationsRepository(
+      ApiClient(baseUrl: 'https://example.test', client: client),
+    );
+
+    final rows = await repository.purchases('company-1', limit: 30, offset: 60);
+
+    expect(rows.single['id'], 'purchase-61');
+  });
+
+  test('RemoteOperationsRepository validates purchase pagination bounds', () async {
+    final repository = RemoteOperationsRepository(
+      ApiClient(
+        baseUrl: 'https://example.test',
+        client: MockClient((_) async => http.Response('[]', 200)),
+      ),
+    );
+
+    await expectLater(
+      repository.purchases('company-1', limit: 0),
+      throwsArgumentError,
+    );
+    await expectLater(
+      repository.purchases('company-1', limit: 251),
+      throwsArgumentError,
+    );
+    await expectLater(
+      repository.purchases('company-1', offset: -1),
+      throwsArgumentError,
+    );
+  });
+
   test('RemoteOperationsRepository queues sales returns for offline sync', () async {
     final outbox = _RecordingOutbox();
     var syncCalls = 0;
