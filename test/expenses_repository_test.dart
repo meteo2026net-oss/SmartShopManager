@@ -121,6 +121,36 @@ void main() {
     api.close();
   });
 
+  test('ExpensesRepository shifts later server pages by pending local expenses', () async {
+    final local = _MemoryExpensesStore();
+    await local.create(
+      companyId: 'company-1',
+      category: 'Utilities',
+      description: 'Offline expense',
+      amountMinor: 1200,
+      paymentMethod: 'cash',
+    );
+    final mock = MockClient((request) async {
+      expect(request.url.queryParameters, {'limit': '25', 'offset': '49'});
+      return http.Response(jsonEncode([
+        {
+          'id': 'expense-page-50',
+          'category': 'Rent',
+          'description': 'Next server row',
+          'amount_minor': 9000,
+          'payment_method': 'cash',
+        }
+      ]), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    final repository = ExpensesRepository(api, local: local);
+
+    final rows = await repository.list('company-1', limit: 25, offset: 50);
+
+    expect(rows.single['id'], 'expense-page-50');
+    api.close();
+  });
+
   test('ExpensesRepository creates locally without requiring network access', () async {
     final mock = MockClient((request) async {
       fail('Local expense creation must not require an immediate network request');
