@@ -49,6 +49,50 @@ void main() {
     ));
   });
 
+  testWidgets('sales history loads another page on demand', (tester) async {
+    final repository = _FakeRemoteOperationsRepository();
+    await tester.pumpWidget(MaterialApp(home: RemoteOperationsScreen(
+      companyId: 'company-1',
+      currencyCode: 'USD',
+      repository: repository,
+    )));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('تحميل المزيد من المبيعات'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('تحميل المزيد من المبيعات'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('INV-50'), findsOneWidget);
+    expect(repository.salesRequests, contains((limit: 50, offset: 50)));
+  });
+
+  testWidgets('purchase history loads another page on demand', (tester) async {
+    final repository = _FakeRemoteOperationsRepository();
+    await tester.pumpWidget(MaterialApp(home: RemoteOperationsScreen(
+      companyId: 'company-1',
+      currencyCode: 'USD',
+      repository: repository,
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('المشتريات').first);
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('تحميل المزيد من المشتريات'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('تحميل المزيد من المشتريات'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('PO-50'), findsOneWidget);
+    expect(repository.purchaseRequests, contains((limit: 50, offset: 50)));
+  });
+
   testWidgets('inventory movement filters restart pagination with selected warehouse', (tester) async {
     final repository = _FakeRemoteOperationsRepository();
     await tester.pumpWidget(MaterialApp(
@@ -86,6 +130,8 @@ class _FakeRemoteOperationsRepository extends RemoteOperationsRepository {
 
   final movementRequests = <
       ({int limit, int offset, String? warehouseId, String? productId})>[];
+  final salesRequests = <({int limit, int offset})>[];
+  final purchaseRequests = <({int limit, int offset})>[];
 
   @override
   Future<List<Map<String, dynamic>>> branches(String companyId) async => [
@@ -102,14 +148,37 @@ class _FakeRemoteOperationsRepository extends RemoteOperationsRepository {
     String companyId, {
     int limit = 250,
     int offset = 0,
-  }) async => [];
+  }) async {
+    salesRequests.add((limit: limit, offset: offset));
+    return List.generate(50, (index) {
+      final number = offset + index;
+      return {
+        'id': 'sale-$number',
+        'invoice_number': 'INV-$number',
+        'status': 'paid',
+        'paid_minor': 100,
+        'total_minor': 100,
+      };
+    });
+  }
 
   @override
   Future<List<Map<String, dynamic>>> purchases(
     String companyId, {
     int limit = 250,
     int offset = 0,
-  }) async => [];
+  }) async {
+    purchaseRequests.add((limit: limit, offset: offset));
+    return List.generate(50, (index) {
+      final number = offset + index;
+      return {
+        'id': 'purchase-$number',
+        'order_number': 'PO-$number',
+        'supplier_name': 'Supplier',
+        'status': 'received',
+      };
+    });
+  }
 
   @override
   Future<List<Map<String, dynamic>>> stock(String companyId) async => [];
