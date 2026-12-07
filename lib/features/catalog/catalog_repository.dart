@@ -4,9 +4,11 @@ import 'dart:convert';
 
 import 'package:smart_shop_manager/core/database/app_database.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
 import 'package:smart_shop_manager/core/network/api_client.dart';
 
 class CatalogRepository {
+  static const _uuid = Uuid();
   CatalogRepository(
     this._api, {
     Future<void> Function(String companyId, String key, Object payload)? cacheWriter,
@@ -64,6 +66,34 @@ class CatalogRepository {
       columns: ['payload_json'], where: 'cache_key = ?', whereArgs: [key], limit: 1);
     if (rows.isEmpty) return null;
     return jsonDecode(rows.first['payload_json']! as String) as Object;
+  }
+
+
+  Future<Map<String, dynamic>> archiveProduct(
+    String companyId, {
+    required String productId,
+  }) async {
+    final response = await _api.patch(
+      '/api/v1/companies/$companyId/products/$productId',
+      idempotencyKey: _uuid.v4(),
+      body: {'is_active': false},
+    );
+    final path = '/api/v1/companies/$companyId/products';
+    final key = '$companyId|$path';
+    try {
+      final cached = await _readCache(key);
+      if (cached is List) {
+        final remaining = cached
+            .whereType<Map>()
+            .where((item) => item['id'] != productId)
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList(growable: false);
+        await _storeCache(companyId, key, remaining);
+      }
+    } catch (_) {
+      // A cache maintenance failure must not undo a successful server update.
+    }
+    return response;
   }
 
   Future<Map<String, dynamic>> createProduct(
