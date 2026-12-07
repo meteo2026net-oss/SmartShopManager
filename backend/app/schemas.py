@@ -91,6 +91,10 @@ class ProductCreate(BaseModel):
     cost_price_minor: int = Field(default=0, ge=0)
 
 
+class ProductActiveUpdate(BaseModel):
+    is_active: bool
+
+
 class ProductRead(BaseModel):
     id: uuid.UUID
     company_id: uuid.UUID
