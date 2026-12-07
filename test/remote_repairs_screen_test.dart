@@ -2,6 +2,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:smart_shop_manager/core/network/api_client.dart';
 import 'package:smart_shop_manager/features/repairs/remote_repairs_repository.dart';
 import 'package:smart_shop_manager/features/repairs/remote_repairs_screen.dart';
 
@@ -54,7 +57,10 @@ void main() {
 }
 
 class _FakeRemoteRepairsRepository extends RemoteRepairsRepository {
-  _FakeRemoteRepairsRepository() : super(_UnusedApiClient());
+  _FakeRemoteRepairsRepository() : super(ApiClient(
+    baseUrl: 'https://api.example.test',
+    client: MockClient((_) async => http.Response('{}', 200)),
+  ));
 
   final requests = <({int limit, int offset})>[];
 
@@ -83,8 +89,3 @@ class _FakeRemoteRepairsRepository extends RemoteRepairsRepository {
       };
 }
 
-// The fake repository overrides every network operation used by these tests.
-class _UnusedApiClient extends dynamic {
-  @override
-  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
