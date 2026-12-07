@@ -62,7 +62,7 @@ class RemoteReportsRepository {
     if (dateTo != null) queryParameters['date_to'] = dateOnly(dateTo);
     final query = queryParameters.isEmpty
         ? ''
-        : '?\${Uri(queryParameters: queryParameters).query}';
+        : '?${Uri(queryParameters: queryParameters).query}';
     return _api.getText(
       '/api/v1/companies/$companyId/reports/summary.csv$query',
     );
