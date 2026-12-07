@@ -88,3 +88,5 @@ flutter build apk --release --dart-define=API_BASE_URL=https://YOUR_API_HOST
 \n- شاشة المخزون تعرض سجل الحركات على دفعات من 50 سجلاً مع تحميل المزيد، وتصفية حسب المستودع والمنتج. طلبات الصفحات تستخدم إزاحة مستقلة ومفاتيح ذاكرة تخزين مؤقت تتضمن عوامل التصفية.\n
 
 - Repair history API now supports bounded offset pagination (1–250 rows) with stable newest-first ordering; the Flutter repository exposes validated page parameters while preserving the existing full-list default.
+
+- سجل المصروفات التشغيلية يدعم صفحات API ثابتة بحدود `limit` و`offset`، ومستودع Flutter المحلي يتيح جلب الصفحات مع التحقق من حدودها، وواجهة المصروفات تعرض 50 سجلاً أولياً مع تحميل المزيد ومنع تكرار السجلات.
