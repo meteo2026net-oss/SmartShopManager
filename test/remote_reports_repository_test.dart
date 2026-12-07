@@ -177,7 +177,7 @@ void main() {
         expect(request.url.queryParameters['branch_id'], 'branch-1');
         expect(request.url.queryParameters['date_from'], '2026-12-01');
         expect(request.url.queryParameters['date_to'], '2026-12-07');
-        return http.Response('\uFEFFالمؤشر,القيمة\nإجمالي المبيعات,2500', 200, encoding: utf8);
+        return http.Response.bytes(utf8.encode('\uFEFFالمؤشر,القيمة\nإجمالي المبيعات,2500'), 200, headers: {'content-type': 'text/csv; charset=utf-8'});
       }),
     );
     final repository = RemoteReportsRepository(api);
