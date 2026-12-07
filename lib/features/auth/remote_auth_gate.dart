@@ -44,6 +44,7 @@ class _RemoteAuthGateState extends State<RemoteAuthGate> {
   late final AuthRepository _auth;
   late final ApiClient _api;
   late Future<bool> _sessionFuture;
+  late Future<void> _readinessFuture;
 
   @override
   void initState() {
@@ -55,6 +56,7 @@ class _RemoteAuthGateState extends State<RemoteAuthGate> {
     );
     _auth = AuthRepository(api: _api, sessionStore: _session);
     _sessionFuture = _auth.hasSession();
+    _readinessFuture = _api.verifyReadiness();
   }
 
   void _authenticated() => setState(() => _sessionFuture = Future.value(true));
@@ -63,23 +65,74 @@ class _RemoteAuthGateState extends State<RemoteAuthGate> {
     setState(() => _sessionFuture = Future.value(false));
   }
 
+  void _retryReadiness() {
+    setState(() => _readinessFuture = _api.verifyReadiness());
+  }
+
   @override
-  Widget build(BuildContext context) => FutureBuilder<bool>(
-        future: _sessionFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
+  Widget build(BuildContext context) => FutureBuilder<void>(
+        future: _readinessFuture,
+        builder: (context, readiness) {
+          if (readiness.connectionState != ConnectionState.done) {
             return const Scaffold(
               body: Center(child: CircularProgressIndicator()),
             );
           }
-          if (snapshot.data == true) {
-            return RemoteWorkspaceScreen(
-              api: _api,
-              auth: _auth,
-              onLogout: _loggedOut,
+          if (readiness.hasError) {
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: SafeArea(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.cloud_off_outlined, size: 56),
+                          const SizedBox(height: 16),
+                          Text(
+                            'الخادم المركزي غير جاهز حالياً',
+                            style: Theme.of(context).textTheme.titleLarge,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'تحقق من اتصال الإنترنت وحالة الخادم وقاعدة البيانات، ثم أعد المحاولة. لم يتم تسجيل الدخول بعد.',
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 20),
+                          FilledButton.icon(
+                            onPressed: _retryReadiness,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('إعادة الاتصال'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             );
           }
-          return AuthScreen(auth: _auth, onAuthenticated: _authenticated);
+          return FutureBuilder<bool>(
+            future: _sessionFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (snapshot.data == true) {
+                return RemoteWorkspaceScreen(
+                  api: _api,
+                  auth: _auth,
+                  onLogout: _loggedOut,
+                );
+              }
+              return AuthScreen(auth: _auth, onAuthenticated: _authenticated);
+            },
+          );
         },
       );
 }
