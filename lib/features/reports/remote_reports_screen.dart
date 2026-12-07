@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use, require_trailing_commas
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' as widgets;
 
 import 'remote_reports_repository.dart';
@@ -40,6 +41,26 @@ class _RemoteReportsScreenState extends State<RemoteReportsScreen> {
     );
     setState(() => _summary = future);
     await future;
+  }
+
+  Future<void> _copyCsv() async {
+    try {
+      final csv = await widget.repository.exportSummaryCsv(
+        widget.companyId,
+        dateFrom: _dateFrom,
+        dateTo: _dateTo,
+      );
+      await Clipboard.setData(ClipboardData(text: csv));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم نسخ تقرير CSV؛ يمكنك لصقه في Excel أو أي جدول بيانات')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تصدير التقرير: $error')),
+      );
+    }
   }
 
   Future<void> _chooseDate({required bool isStart}) async {
@@ -85,6 +106,11 @@ class _RemoteReportsScreenState extends State<RemoteReportsScreen> {
           appBar: AppBar(
             title: const Text('التقارير المركزية'),
             actions: [
+              IconButton(
+                tooltip: 'نسخ التقرير CSV',
+                onPressed: _copyCsv,
+                icon: const Icon(Icons.file_download_outlined),
+              ),
               IconButton(
                 tooltip: 'تحديث',
                 onPressed: _refresh,
