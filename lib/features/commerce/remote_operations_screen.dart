@@ -31,6 +31,8 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
   int _movementOffset = 0;
   bool _hasMoreMovements = true;
   bool _loadingMoreMovements = false;
+  String? _movementWarehouseId;
+  String? _movementProductId;
 
   @override
   void initState() {
@@ -57,6 +59,8 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         widget.companyId,
         limit: _movementPageSize,
         offset: 0,
+        warehouseId: _movementWarehouseId,
+        productId: _movementProductId,
       ),
       widget.repository.pendingPaymentTotals(widget.companyId),
     ]);
@@ -96,6 +100,8 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         widget.companyId,
         limit: _movementPageSize,
         offset: _movementOffset,
+        warehouseId: _movementWarehouseId,
+        productId: _movementProductId,
       );
       if (!mounted) return;
       setState(() {
@@ -1060,6 +1066,75 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
 
         const SizedBox(height: 20),
         Text('سجل حركات المخزون', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            SizedBox(
+              width: 220,
+              child: DropdownButtonFormField<String?>(
+                value: _movementWarehouseId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'تصفية حسب المستودع',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('كل المستودعات'),
+                  ),
+                  for (final warehouse in data.warehouses)
+                    DropdownMenuItem<String?>(
+                      value: warehouse['id'].toString(),
+                      child: Text(warehouse['name'].toString()),
+                    ),
+                ],
+                onChanged: (value) {
+                  setState(() {
+                    _movementWarehouseId = value;
+                    _movementOffset = 0;
+                    _movementRows.clear();
+                    _hasMoreMovements = true;
+                    _future = _load();
+                  });
+                },
+              ),
+            ),
+            SizedBox(
+              width: 220,
+              child: DropdownButtonFormField<String?>(
+                value: _movementProductId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'تصفية حسب المنتج',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('كل المنتجات'),
+                  ),
+                  for (final product in data.products)
+                    DropdownMenuItem<String?>(
+                      value: product['id'].toString(),
+                      child: Text(product['name'].toString()),
+                    ),
+                ],
+                onChanged: (value) {
+                  setState(() {
+                    _movementProductId = value;
+                    _movementOffset = 0;
+                    _movementRows.clear();
+                    _hasMoreMovements = true;
+                    _future = _load();
+                  });
+                },
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
         if (_movementRows.isEmpty && !_hasMoreMovements) const ListTile(title: Text('لا توجد حركات مسجلة بعد')),
         for (final movement in _movementRows)
