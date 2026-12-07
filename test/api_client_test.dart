@@ -178,23 +178,33 @@ void main() {
     client.close();
   });
 
-  test('ApiClient rejects a reachable API whose database is not ready', () async {
-    final mock = MockClient((_) async => http.Response(
-      jsonEncode({'status': 'starting', 'database': 'unavailable'}),
-      200,
-    ));
-    final client = ApiClient(
-      baseUrl: 'https://api.example.test',
-      client: mock,
-    );
+  test(
+    'ApiClient rejects a reachable API whose database is not ready',
+    () async {
+      final mock = MockClient(
+        (_) async => http.Response(
+          jsonEncode({'status': 'starting', 'database': 'unavailable'}),
+          200,
+        ),
+      );
+      final client = ApiClient(
+        baseUrl: 'https://api.example.test',
+        client: mock,
+      );
 
-    await expectLater(
-      client.verifyReadiness(),
-      throwsA(isA<ApiException>()
-          .having((error) => error.statusCode, 'statusCode', 503)),
-    );
-    client.close();
-  });
+      await expectLater(
+        client.verifyReadiness(),
+        throwsA(
+          isA<ApiException>().having(
+            (error) => error.statusCode,
+            'statusCode',
+            503,
+          ),
+        ),
+      );
+      client.close();
+    },
+  );
 
 
 }
