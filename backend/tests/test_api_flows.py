@@ -756,3 +756,57 @@ def test_repair_history_has_stable_offset_pagination_and_validates_bounds():
         f"/api/v1/companies/{company_id}/repairs?offset=-1",
         headers=headers,
     ).status_code == 422
+
+def test_expense_history_has_stable_offset_pagination_and_validates_bounds():
+    token, company_id = register(f"{uuid4()}@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    branch = client.get(
+        f"/api/v1/companies/{company_id}/branches", headers=headers
+    ).json()[0]
+    for index in range(3):
+        created = client.post(
+            f"/api/v1/companies/{company_id}/expenses",
+            headers=headers,
+            json={
+                "category": "Utilities",
+                "description": f"Pagination expense {index}",
+                "amount_minor": 100 + index,
+                "payment_method": "cash",
+                "branch_id": branch["id"],
+            },
+        )
+        assert created.status_code == 201, created.text
+
+    complete = client.get(
+        f"/api/v1/companies/{company_id}/expenses?limit=10&offset=0",
+        headers=headers,
+    )
+    first = client.get(
+        f"/api/v1/companies/{company_id}/expenses?limit=2&offset=0",
+        headers=headers,
+    )
+    second = client.get(
+        f"/api/v1/companies/{company_id}/expenses?limit=2&offset=2",
+        headers=headers,
+    )
+    assert complete.status_code == first.status_code == second.status_code == 200
+    assert [row["id"] for row in first.json()] == [
+        row["id"] for row in complete.json()[:2]
+    ]
+    assert [row["id"] for row in second.json()] == [
+        row["id"] for row in complete.json()[2:4]
+    ]
+    assert not ({row["id"] for row in first.json()} &
+                {row["id"] for row in second.json()})
+    assert client.get(
+        f"/api/v1/companies/{company_id}/expenses?limit=0",
+        headers=headers,
+    ).status_code == 422
+    assert client.get(
+        f"/api/v1/companies/{company_id}/expenses?limit=251",
+        headers=headers,
+    ).status_code == 422
+    assert client.get(
+        f"/api/v1/companies/{company_id}/expenses?offset=-1",
+        headers=headers,
+    ).status_code == 422
