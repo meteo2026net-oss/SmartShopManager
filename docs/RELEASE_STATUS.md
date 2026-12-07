@@ -18,11 +18,13 @@
 - الخطوات المتحققة: تثبيت الاعتماديات، `flutter analyze`، `flutter test`، توليد منصة Android، بناء APK Release، بناء AAB Release، ورفع الملفين.
 - Artifact APK: `smartshopmanager-android-release-apk`
 - Artifact ID: `16047558900`
-- الحجم: 24,817,289 bytes.
+- حجم ملف APK بعد فك أرشيف GitHub: 52,786,710 bytes.
+- SHA-256 لملف APK: `f20fffd54527999d297b4d56839cff5344952633c28a36c7c178230bd48a4b79`.
 - Artifact AAB: `smartshopmanager-android-release-aab`
 - Artifact ID: `16048258072`
-- الحجم: 52,254,048 bytes.
-- يمكن تنزيل الملفين من تبويب Artifacts في صفحة تشغيل GitHub Actions أعلاه. لا تضع رابطاً مباشراً مفترضاً لملف ZIP؛ التنزيل يتم من صفحة التشغيل بعد تسجيل الدخول إلى GitHub عند الحاجة.
+- حجم ملف AAB بعد فك أرشيف GitHub: 52,416,571 bytes.
+- SHA-256 لملف AAB: `f52d1e7c7a4cb395634fb8032292d26f2ff2684bc8fc753932c1c2e569b20ed4`.
+- تم استخراج الملفين والتحقق من وجودهما وبصمتي SHA-256 في جلسة التسليم الحالية؛ الروابط المباشرة للمستخدم أدناه في محادثة التسليم.
 
 ## أحدث تحقق Backend
 
