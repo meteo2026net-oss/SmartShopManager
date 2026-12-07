@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from ..accounting_service import ensure_default_chart, post_system_journal
 from ..database import get_db
+from ..idempotency import lock_idempotency_scope
 from ..dependencies import get_current_user, require_company_membership
 from ..models import Branch, Product, StockMovement, User, Warehouse
 from ..commerce_models import (
@@ -267,6 +268,7 @@ def create_sale(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
         prior = db.scalar(select(IdempotencyRecord).where(
             IdempotencyRecord.company_id == company_id,
             IdempotencyRecord.user_id == user.id,
@@ -435,6 +437,7 @@ def add_invoice_payment(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
         prior = db.scalar(select(IdempotencyRecord).where(
             IdempotencyRecord.company_id == company_id,
             IdempotencyRecord.user_id == user.id,
@@ -604,6 +607,7 @@ def create_sales_return(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
         prior = db.scalar(select(IdempotencyRecord).where(
             IdempotencyRecord.company_id == company_id,
             IdempotencyRecord.user_id == user.id,
@@ -847,6 +851,7 @@ def create_purchase(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
         prior = db.scalar(select(IdempotencyRecord).where(
             IdempotencyRecord.company_id == company_id,
             IdempotencyRecord.user_id == user.id,
@@ -916,6 +921,7 @@ def receive_purchase(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
 
     # Lock the order before checking the key so concurrent retries serialize.
     order = db.scalar(select(PurchaseOrder).where(
@@ -1034,6 +1040,7 @@ def create_expense(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
         prior = db.scalar(select(IdempotencyRecord).where(
             IdempotencyRecord.company_id == company_id,
             IdempotencyRecord.user_id == user.id,
