@@ -152,13 +152,17 @@ class _AuthScreenState extends State<AuthScreen> {
                           validator: (value) {
                             final required = _required(value);
                             if (required != null) return required;
-                            if (value!.length < 8) return 'كلمة المرور يجب ألا تقل عن 8 أحرف';
+                            if (_registerMode && value!.length < 12) {
+                              return 'كلمة المرور عند إنشاء الحساب يجب ألا تقل عن 12 حرفاً';
+                            }
                             return null;
                           },
                           obscureText: _obscurePassword,
                           onFieldSubmitted: (_) => _submit(),
                           decoration: InputDecoration(
-                            labelText: 'كلمة المرور',
+                            labelText: _registerMode
+                                ? 'كلمة المرور (12 حرفاً على الأقل)'
+                                : 'كلمة المرور',
                             border: const OutlineInputBorder(),
                             suffixIcon: IconButton(
                               onPressed: () => setState(
