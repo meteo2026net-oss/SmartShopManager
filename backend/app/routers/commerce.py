@@ -260,7 +260,7 @@ def create_sale(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "cashier"})
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "sales_manager", "cashier"})
     request_hash = _idempotency_hash(payload) if idempotency_key else None
     endpoint = f"POST:/companies/{company_id}/sales"
     if idempotency_key is not None:
@@ -428,7 +428,7 @@ def add_invoice_payment(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "cashier", "accountant"})
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "sales_manager", "cashier", "accountant"})
     endpoint = f"POST:/companies/{company_id}/sales/{invoice_id}/payments"
     request_hash = _idempotency_hash(payload) if idempotency_key else None
     if idempotency_key is not None:
@@ -597,7 +597,7 @@ def create_sales_return(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "cashier", "accountant"})
+    require_company_membership(company_id, user, db, {"owner", "admin", "manager", "sales_manager", "cashier", "accountant"})
     endpoint = f"POST:/companies/{company_id}/sales/{invoice_id}/returns"
     request_hash = _idempotency_hash(payload) if idempotency_key else None
     if idempotency_key is not None:
