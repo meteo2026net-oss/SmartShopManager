@@ -9,7 +9,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: OnboardingScreen(onCreated: () {})));
 
     expect(find.text('إعداد المتجر لأول مرة'), findsOneWidget);
-    expect(find.text('اسم الشركة أو المتجر'), findsOneWidget);
+    expect(find.text('اسم الشركة أو الجهة'), findsOneWidget);
     expect(find.text('اسم الفرع الأول'), findsOneWidget);
     expect(find.text('اسم المستودع الأول'), findsOneWidget);
     expect(find.text('رمز العملة (3 أحرف)'), findsOneWidget);
