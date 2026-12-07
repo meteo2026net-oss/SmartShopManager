@@ -33,6 +33,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
   bool _loadingMoreMovements = false;
   String? _movementWarehouseId;
   String? _movementProductId;
+  int _movementRequestGeneration = 0;
 
   @override
   void initState() {
@@ -48,6 +49,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
   }
 
   Future<_OperationsData> _load() async {
+    final requestGeneration = ++_movementRequestGeneration;
     final values = await Future.wait<dynamic>([
       widget.repository.branches(widget.companyId),
       widget.repository.products(widget.companyId),
@@ -65,11 +67,13 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
       widget.repository.pendingPaymentTotals(widget.companyId),
     ]);
     final movements = (values[6] as List).cast<Map<String, dynamic>>();
-    _movementRows
-      ..clear()
-      ..addAll(movements);
-    _movementOffset = movements.length;
-    _hasMoreMovements = movements.length == _movementPageSize;
+    if (requestGeneration == _movementRequestGeneration) {
+      _movementRows
+        ..clear()
+        ..addAll(movements);
+      _movementOffset = movements.length;
+      _hasMoreMovements = movements.length == _movementPageSize;
+    }
     return _OperationsData(
       branches: (values[0] as List).cast<Map<String, dynamic>>(),
       products: (values[1] as List).cast<Map<String, dynamic>>(),
@@ -94,6 +98,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
 
   Future<void> _loadMoreMovements() async {
     if (_loadingMoreMovements || !_hasMoreMovements) return;
+    final requestGeneration = _movementRequestGeneration;
     setState(() => _loadingMoreMovements = true);
     try {
       final next = await widget.repository.stockMovements(
@@ -103,7 +108,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         warehouseId: _movementWarehouseId,
         productId: _movementProductId,
       );
-      if (!mounted) return;
+      if (!mounted || requestGeneration != _movementRequestGeneration) return;
       setState(() {
         _movementRows.addAll(next);
         _movementOffset += next.length;
@@ -111,7 +116,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
         _loadingMoreMovements = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestGeneration != _movementRequestGeneration) return;
       setState(() => _loadingMoreMovements = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('تعذر تحميل المزيد من الحركات: ' + error.toString())),
@@ -1097,6 +1102,7 @@ class _RemoteOperationsScreenState extends State<RemoteOperationsScreen>
                     _movementOffset = 0;
                     _movementRows.clear();
                     _hasMoreMovements = true;
+                    _loadingMoreMovements = false;
                     _future = _load();
                   });
                 },
