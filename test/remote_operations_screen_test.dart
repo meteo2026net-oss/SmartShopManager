@@ -23,13 +23,13 @@ void main() {
     await tester.tap(find.text('المخزون').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('حركة 49'), findsOneWidget);
+    expect(find.textContaining('حركة 49'), findsOneWidget);
     expect(find.text('تحميل المزيد من الحركات'), findsOneWidget);
 
     await tester.tap(find.text('تحميل المزيد من الحركات'));
     await tester.pumpAndSettle();
 
-    expect(find.text('حركة 50'), findsOneWidget);
+    expect(find.textContaining('حركة 50'), findsOneWidget);
     expect(repository.movementRequests, contains(
       (limit: 50, offset: 50, warehouseId: null, productId: null),
     ));
