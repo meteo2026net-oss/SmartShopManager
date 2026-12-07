@@ -5,7 +5,7 @@ class AppDatabase {
   AppDatabase._();
 
   static final AppDatabase instance = AppDatabase._();
-  static const int schemaVersion = 9;
+  static const int schemaVersion = 10;
   Database? _database;
 
   Future<Database> get database async {
@@ -31,6 +31,10 @@ class AppDatabase {
         if (oldVersion < 7) await _createSyncOutboxDefaultsTrigger(db);
         if (oldVersion < 8) await _createExpenseSchema(db);
         if (oldVersion < 9) await _createApiResponseCacheSchema(db);
+        if (oldVersion < 10) {
+          await db.execute("ALTER TABLE companies ADD COLUMN organization_type TEXT NOT NULL DEFAULT 'company'");
+          await db.execute("ALTER TABLE companies ADD COLUMN business_activity TEXT NOT NULL DEFAULT 'general'");
+        }
       },
     );
     _database = db;
@@ -273,6 +277,8 @@ class AppDatabase {
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         base_currency TEXT NOT NULL DEFAULT 'USD',
+        organization_type TEXT NOT NULL DEFAULT 'company',
+        business_activity TEXT NOT NULL DEFAULT 'general',
         created_at TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1
       )''',
