@@ -54,11 +54,11 @@ def create_branch(company_id: uuid.UUID, payload: BranchCreate, user: User = Dep
 
 class MemberCreate(BaseModel):
     email: EmailStr
-    role: str = Field(pattern="^(admin|manager|cashier|stock_clerk|technician|accountant|viewer)$")
+    role: str = Field(pattern="^(admin|manager|sales_manager|cashier|stock_clerk|technician|accountant|viewer)$")
 
 
 class MemberRoleUpdate(BaseModel):
-    role: str = Field(pattern="^(admin|manager|cashier|stock_clerk|technician|accountant|viewer)$")
+    role: str = Field(pattern="^(admin|manager|sales_manager|cashier|stock_clerk|technician|accountant|viewer)$")
 
 
 class MemberActiveUpdate(BaseModel):
