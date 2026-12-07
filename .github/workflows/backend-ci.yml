@@ -36,6 +36,8 @@ jobs:
       - name: Validate PostgreSQL operations scripts
         run: |
           bash -n scripts/backup_postgres.sh scripts/restore_postgres.sh
+          grep -Fq -- '--single-transaction' scripts/restore_postgres.sh
+          grep -Fq -- '--exit-on-error' scripts/restore_postgres.sh
           set +e
           bash scripts/restore_postgres.sh /tmp/not-a-real-backup.dump
           status=$?
