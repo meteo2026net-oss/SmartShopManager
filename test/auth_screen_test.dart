@@ -93,6 +93,11 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(1), 'My Store');
     await tester.enterText(find.byType(TextFormField).at(2), 'owner@example.com');
     await tester.enterText(find.byType(TextFormField).at(3), 'short-pass');
+    await tester.scrollUntilVisible(
+      find.text('إنشاء الحساب'),
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.text('إنشاء الحساب'));
     await tester.pumpAndSettle();
 
@@ -119,6 +124,11 @@ void main() {
 
     expect(find.text('اسم صاحب الحساب'), findsOneWidget);
     expect(find.text('اسم المتجر أو الشركة'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('إنشاء الحساب'),
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('إنشاء الحساب'), findsOneWidget);
     api.close();
   });
