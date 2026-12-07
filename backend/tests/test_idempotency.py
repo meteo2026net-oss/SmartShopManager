@@ -242,3 +242,38 @@ def test_replayed_expense_does_not_post_duplicate_ledger_entries():
     expenses = client.get(url, headers=headers)
     assert expenses.status_code == 200
     assert sum(row["id"] == first.json()["id"] for row in expenses.json()) == 1
+
+def test_replayed_product_creation_returns_original_product_and_rejects_changed_payload():
+    registered = client.post("/api/v1/auth/register", json={
+        "display_name": "Catalog Idempotency Owner",
+        "email": f"{uuid4()}@example.com",
+        "password": "safe-test-password-2026",
+        "company_name": "Catalog Idempotency Shop",
+        "base_currency": "GBP",
+    })
+    assert registered.status_code == 201, registered.text
+    headers = {
+        "Authorization": f"Bearer {registered.json()['access_token']}",
+        "Idempotency-Key": "product-create-retry-001",
+    }
+    companies = client.get("/api/v1/companies", headers=headers)
+    company_id = companies.json()[0]["id"]
+    url = f"/api/v1/companies/{company_id}/products"
+    payload = {
+        "sku": f"CAT-IDEM-{uuid4().hex[:8]}",
+        "name": "Catalog retry item",
+        "unit_price_minor": 1800,
+        "cost_price_minor": 700,
+    }
+    first = client.post(url, headers=headers, json=payload)
+    replay = client.post(url, headers=headers, json=payload)
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == first.json()
+
+    changed = {**payload, "unit_price_minor": 2100}
+    conflict = client.post(url, headers=headers, json=changed)
+    assert conflict.status_code == 409
+    products = client.get(url, headers=headers)
+    assert products.status_code == 200
+    assert sum(row["id"] == first.json()["id"] for row in products.json()) == 1
