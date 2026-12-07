@@ -51,6 +51,7 @@ def test_production_rejects_sqlite_database_url():
     "origins",
     [
         "*",
+        "https://*.example.test",
         "http://admin.example.test",
         "https://admin.example.test/admin",
         "https://user:password@admin.example.test",
