@@ -99,4 +99,32 @@ void main() {
     api.close();
   });
 
+
+  test('CatalogRepository archives product and removes it from cached list', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'PATCH');
+      expect(request.url.path, '/api/v1/companies/company-1/products/product-1');
+      expect(request.headers['idempotency-key'], isNotEmpty);
+      expect(jsonDecode(request.body), {'is_active': false});
+      return http.Response(jsonEncode({'id': 'product-1', 'is_active': false}), 200);
+    });
+    final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
+    Object? cache;
+    final repository = CatalogRepository(
+      api,
+      cacheReader: (_) async => cache,
+      cacheWriter: (companyId, key, payload) async { cache = payload; },
+    );
+    cache = [
+      {'id': 'product-1', 'name': 'Archived item'},
+      {'id': 'product-2', 'name': 'Active item'},
+    ];
+
+    final result = await repository.archiveProduct('company-1', productId: 'product-1');
+
+    expect(result['is_active'], false);
+    expect((cache as List).single['id'], 'product-2');
+    api.close();
+  });
+
 }
