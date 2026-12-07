@@ -231,11 +231,18 @@ def export_company_report_summary(
 
 
 @router.get("/companies/{company_id}/sales")
-def list_sales(company_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_sales(
+    company_id: uuid.UUID,
+    limit: int = Query(default=100, ge=1, le=250),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     require_company_membership(company_id, user, db)
     invoices = db.scalars(
         select(SalesInvoice).where(SalesInvoice.company_id == company_id)
-        .order_by(SalesInvoice.created_at.desc()).limit(250)
+        .order_by(SalesInvoice.created_at.desc(), SalesInvoice.id.desc())
+        .offset(offset).limit(limit)
     ).all()
     return [{
         "id": str(row.id), "invoice_number": row.invoice_number,
