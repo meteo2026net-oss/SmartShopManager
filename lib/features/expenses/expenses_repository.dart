@@ -17,9 +17,18 @@ class ExpensesRepository {
   final ExpensesLocalStore _local;
   final Future<void> Function()? _syncNow;
 
-  Future<List<Map<String, dynamic>>> list(String companyId) async {
+  Future<List<Map<String, dynamic>>> list(
+    String companyId, {
+    int limit = 250,
+    int offset = 0,
+  }) async {
+    if (limit < 1 || limit > 250 || offset < 0) {
+      throw ArgumentError('Expense page requires limit 1..250 and non-negative offset');
+    }
     try {
-      final response = await _api.get('/api/v1/companies/$companyId/expenses');
+      final response = await _api.get(
+        '/api/v1/companies/$companyId/expenses?limit=$limit&offset=$offset',
+      );
       final items = response['items'];
       if (items is List) {
         for (final item in items.whereType<Map<String, dynamic>>()) {
@@ -29,7 +38,7 @@ class ExpensesRepository {
     } catch (_) {
       // The local ledger remains available while offline or during API outages.
     }
-    return _local.list(companyId);
+    return _local.list(companyId, limit: limit, offset: offset);
   }
 
   Future<Map<String, dynamic>> create(
