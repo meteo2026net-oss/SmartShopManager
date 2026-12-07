@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:smart_shop_manager/core/network/api_client.dart';
 import 'package:smart_shop_manager/core/database/cash_sync_service.dart';
+import 'package:smart_shop_manager/core/database/sync_queue_status_card.dart';
 
 import 'package:smart_shop_manager/core/network/api_client_factory.dart';
 import 'package:smart_shop_manager/core/security/session_store.dart';
@@ -326,7 +327,11 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
                       subtitle: Text('العملة الأساسية: ' + currency),
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  SyncQueueStatusCard(
+                    companyId: companyId,
+                    onSync: _cashSync.syncNow,
+                  ),
+                  const SizedBox(height: 8),
                   Card(
                     child: ListTile(
                       leading: const Icon(Icons.account_balance_wallet_outlined),
