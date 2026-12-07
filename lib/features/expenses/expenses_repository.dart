@@ -26,8 +26,18 @@ class ExpensesRepository {
       throw ArgumentError('Expense page requires limit 1..250 and non-negative offset');
     }
     try {
+      final localRows = await _local.list(companyId, limit: 10000, offset: 0);
+      final pendingRows = localRows
+          .where((row) => row['sync_state'] == 'pending')
+          .toList(growable: false);
+      // Pending local rows occupy the first positions in the combined history.
+      // Shift subsequent server offsets by their count so no remote rows are
+      // skipped between pages.
+      final serverOffset = offset > 0
+          ? (offset - pendingRows.length).clamp(0, offset)
+          : 0;
       final response = await _api.get(
-        '/api/v1/companies/$companyId/expenses?limit=$limit&offset=$offset',
+        '/api/v1/companies/$companyId/expenses?limit=$limit&offset=$serverOffset',
       );
       final items = response['items'];
       if (items is List) {
@@ -42,16 +52,12 @@ class ExpensesRepository {
           await _local.cacheRemote(item, companyId);
         }
 
-        // Pending local expenses are prepended only to the first server page.
-        // Applying a server offset to the local cache would shift page
-        // boundaries and could silently omit records from later pages.
         if (offset == 0) {
-          final localRows = await _local.list(companyId, limit: 500, offset: 0);
-          final pendingRows = localRows
-              .where((row) => row['sync_state'] == 'pending')
-              .where((row) => !remoteRows.any((remote) => remote['id'] == row['id']))
-              .toList();
-          remoteRows.addAll(pendingRows);
+          remoteRows.addAll(
+            pendingRows.where(
+              (local) => !remoteRows.any((remote) => remote['id'] == local['id']),
+            ),
+          );
           remoteRows.sort((a, b) {
             final aDate = DateTime.tryParse(a['created_at']?.toString() ?? '') ??
                 DateTime.fromMillisecondsSinceEpoch(0);
