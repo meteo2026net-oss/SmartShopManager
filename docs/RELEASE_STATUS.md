@@ -1,45 +1,53 @@
 # حالة الإصدار والتحقق
 
-آخر لقطة تحقق: 2026-12-07
+آخر تحديث موثق: 2026-12-07
 
-## أحدث بناء Android Release متحقق منه
+## رأس فرع التطوير
+
+- المستودع: https://github.com/meteo2026net-oss/SmartShopManager
 - الفرع: `feat/central-api-foundation`
-- الالتزام المبني: `7fc6267939a7f36f8c14779fa91b182ae1991a48`
-- Flutter CI: ناجح بالكامل (Analyze, Test, Android Release build, artifact upload).
-- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47644406802
-- Artifact: `smartshopmanager-android-release`
-- Artifact ID: `15986065319`
-- الحجم: 24,443,368 bytes
-- SHA-256: `83f8d32b04d15612d276c510661cff289e23a0ffa0306e38a95cfbb644b2d3c8`
-- صلاحية Artifact حسب GitHub: حتى 2027-03-06.
+- رأس الفرع: `21b0248dc90fcc25b9f46b17fae0375ab49d1f9c`
+- PR: [#27](https://github.com/meteo2026net-oss/SmartShopManager/pull/27) — مفتوح كمسودة وغير مدموج.
+- لا تعتبر هذه الحالة إصداراً إنتاجياً أو موافقة على الدمج.
 
-## أحدث تحقق متكامل لرأس PR
-- الالتزام: `312a1ec33054b743f3de9d03714509a6c67c3ccc`
-- Backend CI: ناجح؛ اختبارات الخادم وترحيلات PostgreSQL نجحت.
-- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47645814805
-- Flutter CI: ناجح؛ التحليل والاختبارات وبناء Android Release ورفع Artifact نجحت.
-- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47645814814
-- Artifact لهذا التشغيل: `smartshopmanager-android-release`, ID `15985734484`, الحجم 24,443,378 bytes.
+## أحدث تحقق Flutter على رأس الفرع الحالي
 
-## أحدث تحقق Flutter بعد تحديث التوثيق
+- الالتزام المبني: `21b0248dc90fcc25b9f46b17fae0375ab49d1f9c`
+- النتيجة: ناجح بالكامل.
+- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47795775278
+- الخطوات المتحققة: تثبيت الاعتماديات، `flutter analyze`، `flutter test`، توليد منصة Android، بناء APK Release، بناء AAB Release، ورفع الملفين.
+- Artifact APK: `smartshopmanager-android-release-apk`
+- Artifact ID: `16047558900`
+- الحجم: 24,817,289 bytes.
+- Artifact AAB: `smartshopmanager-android-release-aab`
+- Artifact ID: `16048258072`
+- الحجم: 52,254,048 bytes.
+- يمكن تنزيل الملفين من تبويب Artifacts في صفحة تشغيل GitHub Actions أعلاه. لا تضع رابطاً مباشراً مفترضاً لملف ZIP؛ التنزيل يتم من صفحة التشغيل بعد تسجيل الدخول إلى GitHub عند الحاجة.
 
-- الالتزام المبني: `314bd06976be164cf1dfc2ed857a407e770962fd`
-- Flutter CI: ناجح بالكامل؛ تحليل Flutter والاختبارات وتوليد Android وبناء Release ورفع Artifact.
-- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47711791056
-- Artifact: `smartshopmanager-android-release`
-- Artifact ID: `16013517756`
-- الحجم: 24,445,775 bytes
-- SHA-256: `6d43f4417e0b332794b32f1dc066d25779921db2f48a475167d64a85788bb914`
-- صلاحية Artifact حسب GitHub: حتى 2027-03-06.
+## أحدث تحقق Backend
 
-## أحدث تحقق Backend بعد تحسين تحقق مدخلات المحاسبة
+- الالتزام الذي شمله التحقق: `996ab3db07d725d8064fc7b57d9298c36bf96207`
+- Backend CI: ناجح في الوظائف الثلاث:
+  - اختبارات Backend.
+  - تطبيق ترحيلات PostgreSQL والتحقق من سجل الترحيلات والجداول.
+  - التحقق من إعداد Docker Compose وبناء صورة API.
+- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47791661298
+- التغييرات اللاحقة على رأس الفرع الحالي اقتصرت على تجاهل ملفات النسخ الاحتياطية المحلية وتحديث التوثيق؛ لم تتغير ملفات Backend بعد الالتزام المتحقق منه.
 
-- الالتزام: `f60fc5b0a38ae039a89ff3327328e21e697ce6f3`
-- Backend CI: ناجح؛ اختبارات الخادم نجحت، كما نجحت ترحيلات PostgreSQL والتحقق من سجل الترحيلات والجداول المطلوبة.
-- التشغيل: https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47712797740
-- شمل التحديث منع حقول الحسابات والقيود المحاسبية الفارغة بعد إزالة المسافات، وتطبيع رقم القيد والوصف والمرجع قبل الحفظ، مع اختبار تكاملي لهذه الحالات.
+## طريقة الحصول على النسخة
 
-## حدود الإصدار
-هذه ملفات بناء Release متحققة آلياً، وليست إصداراً إنتاجياً نهائياً. لم يتم التحقق من تثبيت APK على أجهزة فعلية أو توقيع متجر نهائي أو نشر Backend إنتاجي. ما زالت المزامنة ثنائية الاتجاه وحل التعارضات، وتغطية بعض عمليات المخزون والمرتجعات، والتسويات والإقفال المحاسبي، واستكمال ضوابط التشغيل والنشر مطلوبة.
+1. افتح تشغيل [Flutter CI الناجح](https://github.com/meteo2026net-oss/SmartShopManager/actions/runs/47795775278).
+2. من قسم Artifacts نزّل `smartshopmanager-android-release-apk` لتثبيت الاختبار على Android، أو `smartshopmanager-android-release-aab` لحزمة App Bundle.
+3. النسخة الناتجة من البناء الحالي لا تثبت اتصالاً بخادم عام إذا لم يُمرر عنوان API منشور عبر مدخل `api_base_url` في تشغيل Workflow. ترك العنوان فارغاً ينتج وضع التطوير المحلي.
 
-لا تضع عنوان API وهمياً في البناء: التطبيق يتطلب عنوان Backend منشوراً عبر `API_BASE_URL` لتفعيل وضع الخادم البعيد.
+## بوابات الإصدار المتبقية
+
+- نشر FastAPI وPostgreSQL فعلياً خلف HTTPS، وضبط الأسرار في مدير أسرار الاستضافة.
+- تشغيل التطبيق ببناء جديد يمرر عنوان API الحقيقي، ثم اختبار التسجيل وتسجيل الدخول وسيناريوهات العمل على الخادم المنشور.
+- استكمال المزامنة ثنائية الاتجاه وسحب التغييرات البعيدة وحل تعارضات الأجهزة.
+- توسيع تغطية العمل دون اتصال لتشمل كل مسارات الكتابة.
+- استكمال تدفقات استعادة كلمة المرور والتحقق من البريد وتحديد معدل الطلبات وتغطية التدقيق الأمني.
+- اختبار النسخ الاحتياطي والاستعادة على بيئة منفصلة، وإثبات المراقبة والتشغيل.
+- اختبار APK على أجهزة Android فعلية، وتجهيز مفتاح توقيع إنتاجي خارج المستودع، ثم توقيع إصدار المتجر.
+
+نجاح CI يثبت نجاح الفحوص والبناء المحددة أعلاه فقط. لا يثبت نشر الخادم أو توقيع متجر الإنتاج أو قبول الجاهزية التشغيلية.
