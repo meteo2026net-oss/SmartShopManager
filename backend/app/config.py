@@ -1,4 +1,5 @@
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,10 +25,26 @@ class Settings(BaseSettings):
                 or self.jwt_secret_key.startswith("development-only")
                 or "REPLACE_WITH" in self.jwt_secret_key
                 or "CHANGE_ME" in self.jwt_secret_key
+                or len(set(self.jwt_secret_key)) < 8
             ):
                 raise ValueError("Production requires a unique random JWT secret of at least 48 characters")
             if not self.database_url.startswith("postgresql+psycopg://"):
                 raise ValueError("Production DATABASE_URL must use PostgreSQL with psycopg")
+            for origin in self.allowed_origins:
+                parsed = urlsplit(origin)
+                if (
+                    origin == "*"
+                    or parsed.scheme != "https"
+                    or not parsed.netloc
+                    or parsed.path not in ("", "/")
+                    or parsed.query
+                    or parsed.fragment
+                    or parsed.username
+                    or parsed.password
+                ):
+                    raise ValueError(
+                        "Production CORS origins must be explicit HTTPS origins without paths or credentials"
+                    )
         return self
 
     @property
