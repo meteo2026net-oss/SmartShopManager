@@ -816,3 +816,59 @@ def test_expense_history_has_stable_offset_pagination_and_validates_bounds():
         f"/api/v1/companies/{company_id}/expenses?offset=-1",
         headers=headers,
     ).status_code == 422
+
+
+def test_product_archive_sync_endpoint_is_idempotent_and_company_scoped():
+    token, company_id = register(f"{uuid4()}@example.com")
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Idempotency-Key": "archive-product-1",
+    }
+    created = client.post(
+        f"/api/v1/companies/{company_id}/products",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "sku": "ARCHIVE-001",
+            "name": "Archive test item",
+            "unit_price_minor": 100,
+            "cost_price_minor": 50,
+        },
+    )
+    assert created.status_code == 201, created.text
+    product_id = created.json()["id"]
+    path = f"/api/v1/companies/{company_id}/products/{product_id}"
+
+    archived = client.patch(path, headers=headers, json={"is_active": False})
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["is_active"] is False
+
+    replay = client.patch(path, headers=headers, json={"is_active": False})
+    assert replay.status_code == 200
+    assert replay.json() == archived.json()
+
+    conflict = client.patch(path, headers=headers, json={"is_active": True})
+    assert conflict.status_code == 409
+
+    listed = client.get(
+        f"/api/v1/companies/{company_id}/products",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert listed.status_code == 200
+    assert all(item["id"] != product_id for item in listed.json())
+
+
+def test_product_archive_endpoint_rejects_cross_company_access():
+    token, company_id = register(f"{uuid4()}@example.com")
+    other_token, other_company_id = register(f"{uuid4()}@example.com")
+    created = client.post(
+        f"/api/v1/companies/{company_id}/products",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"sku": "PRIVATE-001", "name": "Private item"},
+    )
+    assert created.status_code == 201, created.text
+    response = client.patch(
+        f"/api/v1/companies/{other_company_id}/products/{created.json()['id']}",
+        headers={"Authorization": f"Bearer {other_token}"},
+        json={"is_active": False},
+    )
+    assert response.status_code == 404
