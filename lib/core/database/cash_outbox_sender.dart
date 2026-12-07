@@ -279,7 +279,8 @@ class CashOutboxSender {
 
   int _requiredInt(Map<String, dynamic> payload, String key) {
     final value = payload[key];
-    if (value is! int || value <= 0 && key == 'amountMinor') {
+    if (value is! int ||
+        value <= 0 && (key == 'amountMinor' || key == 'quantity')) {
       throw FormatException('Outbox payload requires valid integer field: $key');
     }
     return value;
