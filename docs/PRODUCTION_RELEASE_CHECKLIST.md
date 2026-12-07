@@ -82,3 +82,5 @@
 - واجهتا المبيعات والمشتريات تعرضان أول 50 سجلاً ثم تتيحان تحميل المزيد عند الطلب، مع منع تكرار السجلات عند تداخل الصفحات وحماية الطلبات القديمة عند التحديث.\n
 
 - [ ] Verify repair-history pagination (`limit` 1–250, non-negative `offset`) and stable page ordering in backend integration and Flutter repository tests; the screen's current default remains compatible with its existing full-list behavior.
+- [ ] Verify expense-history pagination (`limit` 1–250, non-negative `offset`) in backend integration tests and Flutter repository tests; the Flutter screen initially loads 50 rows and offers load-more with ID deduplication.
+- [ ] Verify repair-history pagination on the Flutter screen, including refresh races and page overlap; the API and repository already expose bounded pages.
