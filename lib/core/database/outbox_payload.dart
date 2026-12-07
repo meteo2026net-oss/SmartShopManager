@@ -1,5 +1,19 @@
 import 'dart:convert';
 
+/// Validates and normalizes a client-generated idempotency key before it is
+/// persisted locally or sent to the central API.
+String normalizeOutboxIdempotencyKey(String value) {
+  final key = value.trim();
+  if (key.isEmpty || key.length > 128) {
+    throw ArgumentError.value(
+      value,
+      'idempotencyKey',
+      'Must contain 1 to 128 non-whitespace characters',
+    );
+  }
+  return key;
+}
+
 /// Encodes JSON objects with recursively sorted string map keys while
 /// preserving list order, so idempotency comparisons are independent of
 /// key insertion order. Non-string keys are rejected instead of being
