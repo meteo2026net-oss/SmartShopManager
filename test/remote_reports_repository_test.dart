@@ -166,4 +166,32 @@ void main() {
     api.close();
   });
 
+  test('RemoteReportsRepository exports CSV using the selected date range', () async {
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      tokenProvider: () async => 'csv-token',
+      client: MockClient((request) async {
+        expect(request.headers['authorization'], 'Bearer csv-token');
+        expect(request.headers['accept'], 'text/csv');
+        expect(request.url.path, '/api/v1/companies/company-1/reports/summary.csv');
+        expect(request.url.queryParameters['branch_id'], 'branch-1');
+        expect(request.url.queryParameters['date_from'], '2026-12-01');
+        expect(request.url.queryParameters['date_to'], '2026-12-07');
+        return http.Response('\\uFEFFالمؤشر,القيمة\\nإجمالي المبيعات,2500', 200);
+      }),
+    );
+    final repository = RemoteReportsRepository(api);
+
+    final csv = await repository.exportSummaryCsv(
+      'company-1',
+      branchId: 'branch-1',
+      dateFrom: DateTime(2026, 12, 1),
+      dateTo: DateTime(2026, 12, 7),
+    );
+
+    expect(csv, contains('إجمالي المبيعات'));
+    expect(csv, contains('2500'));
+    api.close();
+  });
+
 }
