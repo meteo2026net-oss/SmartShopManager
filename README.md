@@ -75,3 +75,4 @@ flutter build apk --release --dart-define=API_BASE_URL=https://YOUR_API_HOST
 - [الأمان والنسخ الاحتياطي](docs/SECURITY_AND_BACKUPS.md)
 - [خارطة الطريق](docs/ROADMAP.md)
 - [الخادم المركزي](backend/README.md)
+\n- شاشة المخزون تعرض سجل الحركات على دفعات من 50 سجلاً مع تحميل المزيد، وتصفية حسب المستودع والمنتج. طلبات الصفحات تستخدم إزاحة مستقلة ومفاتيح ذاكرة تخزين مؤقت تتضمن عوامل التصفية.\n
