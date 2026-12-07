@@ -114,6 +114,18 @@ def test_report_summary_aggregates_company_commerce_and_branch_data():
     assert branch_report.status_code == 200, branch_report.text
     assert branch_report.json() == company_data
 
+    csv_report = client.get(
+        f"/api/v1/companies/{company_id}/reports/summary.csv",
+        params={"branch_id": branch["id"]},
+        headers=headers,
+    )
+    assert csv_report.status_code == 200, csv_report.text
+    assert "text/csv" in csv_report.headers["content-type"]
+    assert "إجمالي المبيعات" in csv_report.text
+    assert "2000" in csv_report.text
+    assert "المبالغ المستحقة" in csv_report.text
+    assert 'attachment; filename="report-summary.csv"' == csv_report.headers["content-disposition"]
+
     future_day = (date.today() + timedelta(days=1)).isoformat()
     future_report = client.get(
         f"/api/v1/companies/{company_id}/reports/summary",
@@ -156,3 +168,9 @@ def test_report_summary_rejects_unknown_branch_and_other_company_member():
         headers=other_headers,
     )
     assert own_report.status_code == 200, own_report.text
+
+    cross_company_csv = client.get(
+        f"/api/v1/companies/{company_id}/reports/summary.csv",
+        headers=other_headers,
+    )
+    assert cross_company_csv.status_code == 404
