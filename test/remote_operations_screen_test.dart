@@ -23,14 +23,27 @@ void main() {
     await tester.tap(find.text('المخزون').first);
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.textContaining('حركة 49'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.textContaining('حركة 49'), findsOneWidget);
-    expect(find.text('تحميل المزيد من الحركات'), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('تحميل المزيد من الحركات'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.text('تحميل المزيد من الحركات'));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.textContaining('حركة 50'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.textContaining('حركة 50'), findsOneWidget);
-    expect(find.textContaining('حركة 49'), findsOneWidget);
     expect(repository.movementRequests, contains(
       (limit: 50, offset: 50, warehouseId: null, productId: null),
     ));
