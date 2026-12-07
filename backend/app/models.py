@@ -26,6 +26,8 @@ class Company(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     base_currency: Mapped[str] = mapped_column(String(3), default="GBP", nullable=False)
+    organization_type: Mapped[str] = mapped_column(String(32), default="company", nullable=False)
+    business_activity: Mapped[str] = mapped_column(String(80), default="general", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
