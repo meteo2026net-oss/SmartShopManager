@@ -15,6 +15,8 @@ def register(email: str) -> tuple[str, str]:
         "password": "safe-test-password-2026",
         "company_name": "Test Shop",
         "base_currency": "GBP",
+        "organization_type": "institution",
+        "business_activity": "education",
     })
     assert response.status_code == 201, response.text
     token = response.json()["access_token"]
@@ -31,6 +33,10 @@ def test_registration_creates_company_branch_and_warehouse():
     assert branches.status_code == 200
     assert len(branches.json()) == 1
     assert branches.json()[0]["code"] == "MAIN"
+    companies = client.get("/api/v1/companies", headers=headers)
+    assert companies.status_code == 200
+    assert companies.json()[0]["organization_type"] == "institution"
+    assert companies.json()[0]["business_activity"] == "education"
 
 
 def test_company_membership_prevents_cross_tenant_reads():
@@ -109,13 +115,13 @@ def test_owner_can_add_existing_user_and_change_role():
     member_headers = {"Authorization": f"Bearer {member_token}"}
 
     added = client.post(f"/api/v1/companies/{company_id}/members", headers=owner_headers, json={
-        "email": member_email, "role": "cashier",
+        "email": member_email, "role": "sales_manager",
     })
     assert added.status_code == 201, added.text
     listing = client.get(f"/api/v1/companies/{company_id}/members", headers=owner_headers)
     assert listing.status_code == 200
     member = next(row for row in listing.json() if row["email"] == member_email)
-    assert member["role"] == "cashier"
+    assert member["role"] == "sales_manager"
 
     changed = client.patch(
         f"/api/v1/companies/{company_id}/members/{added.json()['membership_id']}/role",
