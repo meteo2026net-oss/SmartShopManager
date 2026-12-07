@@ -26,6 +26,12 @@ class RemoteExpensesScreen extends StatefulWidget {
 
 class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
   late Future<_ExpenseData> _future;
+  static const int _expensePageSize = 50;
+  final List<Map<String, dynamic>> _additionalExpenses = [];
+  int _expenseOffset = 0;
+  bool _hasMoreExpenses = false;
+  bool _loadingMoreExpenses = false;
+  int _expenseRequestGeneration = 0;
 
   @override
   void initState() {
@@ -35,13 +41,56 @@ class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
 
   Future<_ExpenseData> _load() async {
     final values = await Future.wait([
-      widget.repository.list(widget.companyId),
+      widget.repository.list(widget.companyId, limit: _expensePageSize, offset: 0),
       widget.loadBranches(),
     ]);
+    _expenseOffset = values[0].length;
+    _hasMoreExpenses = values[0].length == _expensePageSize;
+    _additionalExpenses.clear();
+    _loadingMoreExpenses = false;
     return _ExpenseData(expenses: values[0], branches: values[1]);
   }
 
-  void _refresh() => setState(() => _future = _load());
+  void _refresh() {
+    _expenseRequestGeneration++;
+    setState(() {
+      _expenseOffset = 0;
+      _hasMoreExpenses = false;
+      _loadingMoreExpenses = false;
+      _additionalExpenses.clear();
+      _future = _load();
+    });
+  }
+
+  Future<void> _loadMoreExpenses() async {
+    if (_loadingMoreExpenses || !_hasMoreExpenses) return;
+    final generation = _expenseRequestGeneration;
+    setState(() => _loadingMoreExpenses = true);
+    try {
+      final page = await widget.repository.list(
+        widget.companyId,
+        limit: _expensePageSize,
+        offset: _expenseOffset,
+      );
+      if (!mounted || generation != _expenseRequestGeneration) return;
+      final knownIds = <String>{
+        ..._additionalExpenses.map((row) => row['id'].toString()),
+      };
+      final newRows = page.where((row) => knownIds.add(row['id'].toString()));
+      setState(() {
+        _additionalExpenses.addAll(newRows);
+        _expenseOffset += page.length;
+        _hasMoreExpenses = page.length == _expensePageSize;
+        _loadingMoreExpenses = false;
+      });
+    } catch (error) {
+      if (!mounted || generation != _expenseRequestGeneration) return;
+      setState(() => _loadingMoreExpenses = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تحميل المزيد من المصروفات: ' + error.toString())),
+      );
+    }
+  }
 
   String _money(dynamic minor) => NumberFormat.currency(name: widget.currencyCode)
       .format((minor as num? ?? 0).toDouble() / 100);
@@ -169,7 +218,7 @@ class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
               if (snapshot.hasError) {
                 return Center(child: Text('تعذر تحميل المصروفات: ' + snapshot.error.toString()));
               }
-              final rows = snapshot.data!.expenses;
+              final rows = [...snapshot.data!.expenses, ..._additionalExpenses];
               final total = rows.fold<int>(0, (sum, row) => sum + ((row['amount_minor'] as num?)?.toInt() ?? 0));
               return ListView(
                 padding: const EdgeInsets.all(12),
@@ -191,6 +240,25 @@ class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
                             ' · ' + (row['sync_state'] == 'synced' ? 'متزامن' : 'بانتظار المزامنة')),
                         isThreeLine: true,
                         trailing: Text(_money(row['amount_minor'])),
+                      ),
+                    ),
+                  if (_hasMoreExpenses)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: OutlinedButton.icon(
+                        onPressed: _loadingMoreExpenses ? null : _loadMoreExpenses,
+                        icon: _loadingMoreExpenses
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.expand_more),
+                        label: Text(
+                          _loadingMoreExpenses
+                              ? 'جارٍ تحميل المزيد...'
+                              : 'تحميل المزيد من المصروفات',
+                        ),
                       ),
                     ),
                 ],
