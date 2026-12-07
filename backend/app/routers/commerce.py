@@ -3,8 +3,11 @@ import json
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from collections import defaultdict
+import csv
+import io
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -185,6 +188,46 @@ def company_report_summary(
         "stock_units_net": int(db.scalar(stock_query) or 0),
         "active_repairs_count": int(db.scalar(repairs_query) or 0),
     }
+
+
+@router.get("/companies/{company_id}/reports/summary.csv")
+def export_company_report_summary(
+    company_id: uuid.UUID,
+    branch_id: uuid.UUID | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    summary = company_report_summary(
+        company_id=company_id,
+        branch_id=branch_id,
+        date_from=date_from,
+        date_to=date_to,
+        user=user,
+        db=db,
+    )
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["المؤشر", "القيمة", "الوحدة"])
+    rows = [
+        ("عدد فواتير البيع", summary["sales_count"], "فاتورة"),
+        ("إجمالي المبيعات", summary["sales_total_minor"], "وحدة نقدية صغرى"),
+        ("المبالغ المحصلة", summary["sales_paid_minor"], "وحدة نقدية صغرى"),
+        ("المبالغ المستحقة", summary["sales_due_minor"], "وحدة نقدية صغرى"),
+        ("عدد المصروفات", summary["expenses_count"], "مصروف"),
+        ("إجمالي المصروفات", summary["expenses_total_minor"], "وحدة نقدية صغرى"),
+        ("أوامر الشراء", summary["purchase_orders_count"], "أمر"),
+        ("صافي وحدات المخزون", summary["stock_units_net"], "وحدة"),
+        ("طلبات الصيانة النشطة", summary["active_repairs_count"], "طلب"),
+    ]
+    writer.writerows(rows)
+    content = "\\ufeff" + output.getvalue()
+    return StreamingResponse(
+        iter([content]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="report-summary.csv"'},
+    )
 
 
 @router.get("/companies/{company_id}/sales")
