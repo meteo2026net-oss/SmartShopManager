@@ -534,6 +534,45 @@ void main() {
     api.close();
   });
 
+  test('sale sender rejects zero or negative quantities before network request', () async {
+    final api = ApiClient(
+      baseUrl: 'https://api.example.test',
+      client: MockClient((request) async {
+        fail('Invalid local quantity must be rejected before HTTP');
+      }),
+    );
+    final sender = CashOutboxSender(api);
+
+    for (final quantity in [0, -1]) {
+      expect(
+        () => sender(
+          entry(
+            entityType: 'sale',
+            payload: {
+              'id': 'sale-invalid',
+              'branchId': 'branch-1',
+              'warehouseId': 'warehouse-1',
+              'invoiceNumber': 'INV-INVALID',
+              'discountMinor': 0,
+              'initialPaymentMinor': 0,
+              'paymentMethod': 'cash',
+              'lines': [
+                {
+                  'id': 'line-1',
+                  'productId': 'product-1',
+                  'quantity': quantity,
+                  'unitPriceMinor': 100,
+                },
+              ],
+            },
+          ),
+        ),
+        throwsFormatException,
+      );
+    }
+    api.close();
+  });
+
   test('unsupported local entities fail explicitly instead of false sync', () async {
     final api = ApiClient(baseUrl: 'https://api.example.test');
     final sender = CashOutboxSender(api);
