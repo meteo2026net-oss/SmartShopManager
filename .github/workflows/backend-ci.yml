@@ -33,6 +33,14 @@ jobs:
         run: pip install -r requirements.txt
       - name: Compile Python modules
         run: python -m compileall -q app
+      - name: Validate PostgreSQL operations scripts
+        run: |
+          bash -n scripts/backup_postgres.sh scripts/restore_postgres.sh
+          set +e
+          bash scripts/restore_postgres.sh /tmp/not-a-real-backup.dump
+          status=$?
+          set -e
+          test "$status" -eq 2
       - name: Run backend tests
         env:
           PYTHONPATH: ${{ github.workspace }}/backend
