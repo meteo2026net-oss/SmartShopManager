@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..idempotency import lock_idempotency_scope
 from ..dependencies import get_current_user, require_company_membership
 from ..models import Product, User
 from ..commerce_models import IdempotencyRecord
@@ -38,6 +39,7 @@ def create_product(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=422, detail="Idempotency-Key must contain 1 to 128 characters")
+        lock_idempotency_scope(db, company_id, user.id, endpoint, idempotency_key)
         prior = db.scalar(select(IdempotencyRecord).where(
             IdempotencyRecord.company_id == company_id,
             IdempotencyRecord.user_id == user.id,
