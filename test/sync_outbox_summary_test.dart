@@ -22,7 +22,7 @@ void main() {
       expect(summary['synced'], 9);
     });
 
-    test('ignores unknown states, missing entity types and non-positive totals', () {
+    test('ignores unknown states and non-positive totals but retains untyped dead count', () {
       final summary = summarizeOutboxStateRows([
         {'state': 'unknown_future_state', 'entity_type': 'sale', 'total': 100},
         {'state': 'dead', 'total': 2},
@@ -30,9 +30,9 @@ void main() {
         {'state': 'pending', 'entity_type': 'sale', 'total': -1},
       ]);
 
-      expect(summary['dead'], 0);
-      expect(summary['pending'], 0);
+      expect(summary['dead'], 2);
       expect(summary.containsKey('dead:sale'), isFalse);
+      expect(summary['pending'], 0);
     });
 
     test('returns all expected counters for an empty query result', () {
