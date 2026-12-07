@@ -15,7 +15,7 @@ abstract class ExpensesLocalStore {
     String? branchId,
     String? idempotencyKey,
   });
-  Future<List<Map<String, dynamic>>> list(String companyId);
+  Future<List<Map<String, dynamic>>> list(String companyId, {int limit = 500, int offset = 0});
   Future<void> cacheRemote(Map<String, dynamic> expense, String companyId);
 }
 
@@ -121,13 +121,15 @@ class LocalExpensesRepository implements ExpensesLocalStore {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> list(String companyId) async {
+  Future<List<Map<String, dynamic>>> list(String companyId, {int limit = 500, int offset = 0}) async {
     final db = await _database.database;
     final rows = await db.query(
       'operating_expenses_local',
       where: 'company_id = ?',
       whereArgs: [companyId],
-      orderBy: 'created_at DESC',
+      orderBy: 'created_at DESC, id DESC',
+      limit: limit,
+      offset: offset,
     );
     return rows.map((row) => Map<String, dynamic>.from(row)).toList(growable: false);
   }
