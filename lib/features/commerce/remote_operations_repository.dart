@@ -153,8 +153,13 @@ class RemoteOperationsRepository {
     String companyId, {
     String? warehouseId,
     String? productId,
+    int limit = 100,
+    int offset = 0,
   }) async {
-    final query = <String>['limit=100'];
+    if (limit < 1 || limit > 250 || offset < 0) {
+      throw ArgumentError('Stock movement page requires limit 1..250 and non-negative offset');
+    }
+    final query = <String>['limit=$limit', 'offset=$offset'];
     if (warehouseId != null) query.add('warehouse_id=$warehouseId');
     if (productId != null) query.add('product_id=$productId');
     return _cachedList(companyId, '/api/v1/companies/$companyId/stock/movements?${query.join('&')}');
