@@ -74,6 +74,13 @@ class CashOutboxSender {
           throw UnsupportedError('Unsupported stock transfer operation: ${entry.operation}');
       }
     }
+    if (entry.entityType == 'product' && entry.operation == 'update') {
+      return _api.patch(
+        '/api/v1/companies/${entry.companyId}/products/${_requiredString(payload, 'id')}',
+        idempotencyKey: entry.idempotencyKey,
+        body: {'is_active': payload['isActive'] == true},
+      );
+    }
     if (entry.operation != 'create') {
       throw UnsupportedError(
         'Unsupported cash outbox operation: ${entry.operation}',
