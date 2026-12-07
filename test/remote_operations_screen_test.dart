@@ -98,10 +98,18 @@ class _FakeRemoteOperationsRepository extends RemoteOperationsRepository {
       ];
 
   @override
-  Future<List<Map<String, dynamic>>> sales(String companyId) async => [];
+  Future<List<Map<String, dynamic>>> sales(
+    String companyId, {
+    int limit = 250,
+    int offset = 0,
+  }) async => [];
 
   @override
-  Future<List<Map<String, dynamic>>> purchases(String companyId) async => [];
+  Future<List<Map<String, dynamic>>> purchases(
+    String companyId, {
+    int limit = 250,
+    int offset = 0,
+  }) async => [];
 
   @override
   Future<List<Map<String, dynamic>>> stock(String companyId) async => [];
