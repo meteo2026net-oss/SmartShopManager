@@ -105,6 +105,10 @@ class _SyncQueueStatusCardState extends State<SyncQueueStatusCard> {
               final retry = counts['retry'] ?? 0;
               final dead = counts['dead'] ?? 0;
               final synced = counts['synced'] ?? 0;
+              final deadBreakdown = counts.entries
+                  .where((entry) => entry.key.startsWith('dead:') && entry.value > 0)
+                  .toList()
+                ..sort((a, b) => a.key.compareTo(b.key));
               final waiting = pending + sending + retry;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -143,6 +147,27 @@ class _SyncQueueStatusCardState extends State<SyncQueueStatusCard> {
                       'توجد عمليات لم تُرسل بعد استنفاد المحاولات. راجع سببها قبل إعادة تنفيذها.',
                       style: TextStyle(color: Theme.of(context).colorScheme.error),
                     ),
+                    if (deadBreakdown.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'توزيع العمليات التي تحتاج مراجعة',
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: deadBreakdown.map((entry) {
+                          final entityType = entry.key.substring('dead:'.length);
+                          return Chip(
+                            label: Text(
+                              '${_entityLabel(entityType)}: ${entry.value}',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          );
+                        }).toList(growable: false),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 8),
                   Align(
@@ -189,3 +214,18 @@ class _QueueCount extends StatelessWidget {
             : null,
       );
 }
+
+String _entityLabel(String entityType) => switch (entityType) {
+      'sale' => 'مبيعات',
+      'sale_payment' => 'دفعات فواتير',
+      'sale_return' => 'مرتجعات',
+      'product' => 'منتجات',
+      'purchase_order_create' => 'طلبات شراء',
+      'purchase_receipt' => 'استلام مشتريات',
+      'cash_account' => 'حسابات نقدية',
+      'cash_transaction' => 'حركات نقدية',
+      'expense' => 'مصروفات',
+      'stock_transfer' => 'تحويلات مخزنية',
+      'stock_adjustment' => 'تسويات مخزون',
+      _ => 'عمليات أخرى',
+    };
