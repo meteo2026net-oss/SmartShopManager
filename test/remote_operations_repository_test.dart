@@ -667,7 +667,14 @@ void main() {
       ]), 200);
     });
     final api = ApiClient(baseUrl: 'https://api.example.test', client: mock);
-    final repository = RemoteOperationsRepository(api);
+    String? savedCacheKey;
+    final repository = RemoteOperationsRepository(
+      api,
+      cacheWriter: (companyId, key, payload) async {
+        expect(companyId, 'company-1');
+        savedCacheKey = key;
+      },
+    );
     final rows = await repository.stockMovements(
       'company-1',
       warehouseId: 'warehouse-7',
@@ -676,6 +683,10 @@ void main() {
       offset: 80,
     );
     expect(rows.single['id'], 'movement-page-1');
+    expect(savedCacheKey, contains('warehouse_id=warehouse-7'));
+    expect(savedCacheKey, contains('product_id=product-9'));
+    expect(savedCacheKey, contains('limit=40'));
+    expect(savedCacheKey, contains('offset=80'));
     await expectLater(
       repository.stockMovements('company-1', limit: 0),
       throwsArgumentError,
