@@ -36,6 +36,47 @@ class _RemoteCatalogScreenState extends State<RemoteCatalogScreen> {
   String _money(dynamic minor) => NumberFormat.currency(name: widget.currencyCode)
       .format((minor as num? ?? 0).toDouble() / 100);
 
+
+  Future<void> _archive(Map<String, dynamic> product) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: widgets.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('أرشفة المنتج'),
+          content: Text('هل تريد أرشفة «${product['name']}»؟ لن يظهر ضمن المنتجات النشطة.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('تأكيد الأرشفة'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.repository.archiveProduct(
+        widget.companyId,
+        productId: product['id'].toString(),
+      );
+      if (!mounted) return;
+      _refresh();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تمت أرشفة المنتج')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذرت أرشفة المنتج: $error')),
+      );
+    }
+  }
+
   Future<void> _add() async {
     final sku = TextEditingController();
     final name = TextEditingController();
@@ -152,7 +193,17 @@ class _RemoteCatalogScreenState extends State<RemoteCatalogScreen> {
                     subtitle: Text('SKU: ' + product['sku'].toString() +
                         (product['barcode'] == null ? '' : ' · ' + product['barcode'].toString()) +
                         ' · تكلفة ' + _money(product['cost_price_minor'])),
-                    trailing: Text(_money(product['unit_price_minor'])),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_money(product['unit_price_minor'])),
+                        IconButton(
+                          tooltip: 'أرشفة المنتج',
+                          onPressed: () => _archive(product),
+                          icon: const Icon(Icons.archive_outlined),
+                        ),
+                      ],
+                    ),
                   );
                 },
               );
