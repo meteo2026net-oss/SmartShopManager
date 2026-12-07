@@ -48,6 +48,26 @@ class RemoteReportsRepository {
     }
   }
 
+  Future<String> exportSummaryCsv(
+    String companyId, {
+    String? branchId,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+  }) async {
+    final queryParameters = <String, String>{};
+    if (branchId != null) queryParameters['branch_id'] = branchId;
+    String dateOnly(DateTime value) =>
+        '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+    if (dateFrom != null) queryParameters['date_from'] = dateOnly(dateFrom);
+    if (dateTo != null) queryParameters['date_to'] = dateOnly(dateTo);
+    final query = queryParameters.isEmpty
+        ? ''
+        : '?\${Uri(queryParameters: queryParameters).query}';
+    return _api.getText(
+      '/api/v1/companies/$companyId/reports/summary.csv$query',
+    );
+  }
+
   Future<void> _storeCache(String companyId, String key, Object payload) async {
     final writer = _cacheWriter;
     if (writer != null) {
