@@ -74,7 +74,18 @@ class ApiClient {
       _ => throw ArgumentError.value(method, 'method', 'Unsupported HTTP method'),
     };
     final response = await request.timeout(const Duration(seconds: 20));
-    final decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
+    dynamic decoded;
+    try {
+      decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
+    } on FormatException {
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(
+          response.statusCode,
+          'Server returned a non-JSON error response',
+        );
+      }
+      rethrow;
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final detail = decoded is Map<String, dynamic>
           ? decoded['detail']?.toString() ?? 'Request failed'
