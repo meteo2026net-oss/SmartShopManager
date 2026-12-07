@@ -169,7 +169,7 @@ class RemoteOperationsRepository {
     String companyId, {
     int limit = 250,
     int offset = 0,
-  }) {
+  }) async {
     if (limit < 1 || limit > 250 || offset < 0) {
       throw ArgumentError('Sales page requires limit 1..250 and non-negative offset');
     }
@@ -225,7 +225,7 @@ class RemoteOperationsRepository {
     String companyId, {
     int limit = 250,
     int offset = 0,
-  }) {
+  }) async {
     if (limit < 1 || limit > 250 || offset < 0) {
       throw ArgumentError('Purchases page requires limit 1..250 and non-negative offset');
     }
