@@ -104,13 +104,19 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
     with WidgetsBindingObserver {
   late Future<List<Map<String, dynamic>>> _companies;
   late final CashSyncService _cashSync;
+  int _syncRevision = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _companies = WorkspaceRepository(widget.api).companies();
-    _cashSync = CashSyncService(api: widget.api);
+    _cashSync = CashSyncService(
+      api: widget.api,
+      onBatch: (_) {
+        if (mounted) setState(() => _syncRevision++);
+      },
+    );
     unawaited(_cashSync.start());
   }
 
@@ -330,6 +336,7 @@ class _RemoteWorkspaceScreenState extends State<RemoteWorkspaceScreen>
                   SyncQueueStatusCard(
                     companyId: companyId,
                     onSync: _cashSync.syncNow,
+                    refreshToken: _syncRevision,
                   ),
                   const SizedBox(height: 8),
                   Card(
