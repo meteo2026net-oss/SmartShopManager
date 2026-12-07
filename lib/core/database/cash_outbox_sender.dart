@@ -274,7 +274,7 @@ class CashOutboxSender {
     if (value is! String || value.trim().isEmpty) {
       throw FormatException('Outbox payload requires string field: $key');
     }
-    return value;
+    return value.trim();
   }
 
   int _requiredInt(Map<String, dynamic> payload, String key) {
