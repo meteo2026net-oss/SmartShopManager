@@ -700,3 +700,59 @@ def test_stock_movement_history_has_stable_offset_pagination():
         f"/api/v1/companies/{company_id}/stock/movements?offset=-1",
         headers=headers,
     ).status_code == 422
+
+
+
+def test_repair_history_has_stable_offset_pagination_and_validates_bounds():
+    token, company_id = register(f"{uuid4()}@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    branch = client.get(
+        f"/api/v1/companies/{company_id}/branches", headers=headers
+    ).json()[0]
+    for index in range(3):
+        created = client.post(
+            f"/api/v1/companies/{company_id}/repairs",
+            headers=headers,
+            json={
+                "intake_branch_id": branch["id"],
+                "ticket_number": f"PAGE-{index}-{uuid4().hex[:6]}",
+                "customer_name": "Pagination Customer",
+                "device_description": "Mobile phone",
+                "reported_issue": "Screen issue",
+            },
+        )
+        assert created.status_code == 201, created.text
+
+    complete = client.get(
+        f"/api/v1/companies/{company_id}/repairs?limit=10&offset=0",
+        headers=headers,
+    )
+    first = client.get(
+        f"/api/v1/companies/{company_id}/repairs?limit=2&offset=0",
+        headers=headers,
+    )
+    second = client.get(
+        f"/api/v1/companies/{company_id}/repairs?limit=2&offset=2",
+        headers=headers,
+    )
+    assert complete.status_code == first.status_code == second.status_code == 200
+    assert [row["id"] for row in first.json()] == [
+        row["id"] for row in complete.json()[:2]
+    ]
+    assert [row["id"] for row in second.json()] == [
+        row["id"] for row in complete.json()[2:4]
+    ]
+    assert not ({row["id"] for row in first.json()} &
+                {row["id"] for row in second.json()})
+    assert client.get(
+        f"/api/v1/companies/{company_id}/repairs?limit=0",
+        headers=headers,
+    ).status_code == 422
+    assert client.get(
+        f"/api/v1/companies/{company_id}/repairs?limit=251",
+        headers=headers,
+    ).status_code == 422
+    assert client.get(
+        f"/api/v1/companies/{company_id}/repairs?offset=-1",
+        headers=headers,
+    ).status_code == 422
