@@ -17,6 +17,18 @@ class ApiClient {
   final http.Client _client;
   final Future<String?> Function()? _tokenProvider;
 
+  /// Confirms the central API and its database are ready before login.
+  Future<void> verifyReadiness() async {
+    final readiness = await get('/health/ready');
+    if (readiness['status'] != 'ready' ||
+        readiness['database'] != 'reachable') {
+      throw const ApiException(
+        503,
+        'The API or its database is not ready',
+      );
+    }
+  }
+
   Future<Map<String, dynamic>> get(String path) => _send('GET', path);
   Future<String> getText(String path) async {
     final token = await _tokenProvider?.call();
