@@ -171,6 +171,30 @@ class OnboardingScreenState extends State<OnboardingScreen> {
         Text('إعداد نشاطك التجاري', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 6),
         const Text('أخبرنا بطبيعة جهتك ونشاطها لنهيّئ لك نظام المبيعات والمخزون والمحاسبة والديون المناسب.'),
+        const SizedBox(height: 14),
+        Card(
+          elevation: 0,
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: const Padding(
+            padding: EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('ماذا يقدم لك SmartShopManager؟', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                SizedBox(height: 8),
+                Text('• المبيعات والفواتير والعملاء والتحصيل والديون المستحقة.'),
+                Text('• المشتريات والموردون والذمم والدفعات المستحقة.'),
+                Text('• إدارة الأصناف والمستودعات والجرد والتحويلات.'),
+                Text('• محاسبة مزدوجة وقيود يومية ودليل حسابات وميزان مراجعة.'),
+                Text('• المصروفات والإيرادات والصناديق والبنوك والتسويات.'),
+                Text('• الفروع والموظفون وصلاحيات المالك والمحاسب ومدير المبيعات.'),
+                Text('• تقارير الأرباح والمخزون والذمم والحركة المالية.'),
+                SizedBox(height: 8),
+                Text('تُرحّل العمليات المالية إلى الحسابات وفق قواعد محاسبية؛ وتُستكمل دفاتر الذمم المتقدمة وأعمار الديون ضمن مراحل التطوير.', style: TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 20),
         Form(key: _form, child: Column(children: [
           _field('اسم الشركة أو الجهة', _company),
