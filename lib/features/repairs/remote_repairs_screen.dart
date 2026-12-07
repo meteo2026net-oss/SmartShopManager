@@ -25,6 +25,7 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
   late Future<_RepairData> _future;
   static const int _repairPageSize = 50;
   final List<Map<String, dynamic>> _additionalRepairs = [];
+  final Set<String> _knownRepairIds = {};
   int _repairOffset = 0;
   bool _hasMoreRepairs = false;
   bool _loadingMoreRepairs = false;
@@ -46,14 +47,20 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
   }
 
   Future<_RepairData> _load() async {
+    final generation = _repairRequestGeneration;
     final values = await Future.wait([
       widget.repository.list(widget.companyId, limit: _repairPageSize, offset: 0),
       widget.loadBranches(),
     ]);
-    _repairOffset = values[0].length;
-    _hasMoreRepairs = values[0].length == _repairPageSize;
-    _additionalRepairs.clear();
-    _loadingMoreRepairs = false;
+    if (generation == _repairRequestGeneration) {
+      _repairOffset = values[0].length;
+      _hasMoreRepairs = values[0].length == _repairPageSize;
+      _additionalRepairs.clear();
+      _knownRepairIds
+        ..clear()
+        ..addAll(values[0].map((row) => row['id'].toString()));
+      _loadingMoreRepairs = false;
+    }
     return _RepairData(repairs: values[0], branches: values[1]);
   }
 
@@ -64,6 +71,7 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
       _hasMoreRepairs = false;
       _loadingMoreRepairs = false;
       _additionalRepairs.clear();
+      _knownRepairIds.clear();
       _future = _load();
     });
   }
@@ -79,10 +87,7 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
         offset: _repairOffset,
       );
       if (!mounted || generation != _repairRequestGeneration) return;
-      final knownIds = <String>{
-        ..._additionalRepairs.map((row) => row['id'].toString()),
-      };
-      final newRows = page.where((row) => knownIds.add(row['id'].toString()));
+      final newRows = page.where((row) => _knownRepairIds.add(row['id'].toString()));
       setState(() {
         _additionalRepairs.addAll(newRows);
         _repairOffset += page.length;
