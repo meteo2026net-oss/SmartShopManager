@@ -268,6 +268,35 @@ class SyncOutboxRepository {
     );
   }
 
+  /// Returns company-scoped operation counts for the sync status UI.
+  /// No payload contents or error details are exposed to the presentation layer.
+  Future<Map<String, int>> queueSummary(String companyId) async {
+    if (companyId.trim().isEmpty) {
+      throw ArgumentError.value(companyId, 'companyId', 'Must not be empty');
+    }
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT state, COUNT(*) AS total FROM sync_outbox '
+      'WHERE company_id = ? GROUP BY state',
+      [companyId],
+    );
+    final summary = <String, int>{
+      'pending': 0,
+      'sending': 0,
+      'retry': 0,
+      'dead': 0,
+      'synced': 0,
+    };
+    for (final row in rows) {
+      final state = row['state'] as String?;
+      final total = row['total'] as int? ?? 0;
+      if (state != null && summary.containsKey(state)) {
+        summary[state] = total;
+      }
+    }
+    return summary;
+  }
+
   Future<int> countPending() async {
     final db = await _database.database;
     final result = await db.rawQuery(
