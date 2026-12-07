@@ -23,6 +23,12 @@ class RemoteRepairsScreen extends StatefulWidget {
 
 class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
   late Future<_RepairData> _future;
+  static const int _repairPageSize = 50;
+  final List<Map<String, dynamic>> _additionalRepairs = [];
+  int _repairOffset = 0;
+  bool _hasMoreRepairs = false;
+  bool _loadingMoreRepairs = false;
+  int _repairRequestGeneration = 0;
 
   static const Map<String, List<String>> _next = {
     'received': ['diagnosing', 'cancelled'],
@@ -41,13 +47,56 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
 
   Future<_RepairData> _load() async {
     final values = await Future.wait([
-      widget.repository.list(widget.companyId),
+      widget.repository.list(widget.companyId, limit: _repairPageSize, offset: 0),
       widget.loadBranches(),
     ]);
+    _repairOffset = values[0].length;
+    _hasMoreRepairs = values[0].length == _repairPageSize;
+    _additionalRepairs.clear();
+    _loadingMoreRepairs = false;
     return _RepairData(repairs: values[0], branches: values[1]);
   }
 
-  void _refresh() => setState(() => _future = _load());
+  void _refresh() {
+    _repairRequestGeneration++;
+    setState(() {
+      _repairOffset = 0;
+      _hasMoreRepairs = false;
+      _loadingMoreRepairs = false;
+      _additionalRepairs.clear();
+      _future = _load();
+    });
+  }
+
+  Future<void> _loadMoreRepairs() async {
+    if (_loadingMoreRepairs || !_hasMoreRepairs) return;
+    final generation = _repairRequestGeneration;
+    setState(() => _loadingMoreRepairs = true);
+    try {
+      final page = await widget.repository.list(
+        widget.companyId,
+        limit: _repairPageSize,
+        offset: _repairOffset,
+      );
+      if (!mounted || generation != _repairRequestGeneration) return;
+      final knownIds = <String>{
+        ..._additionalRepairs.map((row) => row['id'].toString()),
+      };
+      final newRows = page.where((row) => knownIds.add(row['id'].toString()));
+      setState(() {
+        _additionalRepairs.addAll(newRows);
+        _repairOffset += page.length;
+        _hasMoreRepairs = page.length == _repairPageSize;
+        _loadingMoreRepairs = false;
+      });
+    } catch (error) {
+      if (!mounted || generation != _repairRequestGeneration) return;
+      setState(() => _loadingMoreRepairs = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تحميل المزيد من طلبات الصيانة: ' + error.toString())),
+      );
+    }
+  }
 
   String _label(String status) {
     const labels = {
@@ -213,6 +262,7 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
                 return Center(child: Text('تعذر تحميل طلبات الصيانة: ' + snapshot.error.toString()));
               }
               final data = snapshot.data!;
+              final repairs = [...data.repairs, ..._additionalRepairs];
               return ListView(
                 padding: const EdgeInsets.all(12),
                 children: [
@@ -222,8 +272,8 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
                     label: const Text('طلب صيانة جديد'),
                   ),
                   const SizedBox(height: 8),
-                  if (data.repairs.isEmpty) const ListTile(title: Text('لا توجد طلبات صيانة مسجلة')),
-                  for (final row in data.repairs)
+                  if (repairs.isEmpty) const ListTile(title: Text('لا توجد طلبات صيانة مسجلة')),
+                  for (final row in repairs)
                     Card(
                       child: ListTile(
                         leading: const Icon(Icons.build_circle_outlined),
@@ -239,6 +289,25 @@ class _RemoteRepairsScreenState extends State<RemoteRepairsScreen> {
                                     child: Text(_label(value)),
                                   ))
                               .toList(),
+                        ),
+                      ),
+                    ),
+                  if (_hasMoreRepairs)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: OutlinedButton.icon(
+                        onPressed: _loadingMoreRepairs ? null : _loadMoreRepairs,
+                        icon: _loadingMoreRepairs
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.expand_more),
+                        label: Text(
+                          _loadingMoreRepairs
+                              ? 'جارٍ تحميل المزيد...'
+                              : 'تحميل المزيد من طلبات الصيانة',
                         ),
                       ),
                     ),
