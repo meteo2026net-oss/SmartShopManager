@@ -634,9 +634,7 @@ void main() {
       throwsUnsupportedError,
     );
     api.close();
-  },);
-}
-
+  });
 
   test('product archive sender forwards update and idempotency key', () async {
     final mock = MockClient((request) async {
@@ -664,3 +662,4 @@ void main() {
     expect(result['is_active'], false);
     api.close();
   });
+}
