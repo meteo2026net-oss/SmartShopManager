@@ -165,7 +165,19 @@ class RemoteOperationsRepository {
     return _cachedList(companyId, '/api/v1/companies/$companyId/stock/movements?${query.join('&')}');
   }
 
-  Future<List<Map<String, dynamic>>> sales(String companyId) => _cachedList(companyId, '/api/v1/companies/$companyId/sales');
+  Future<List<Map<String, dynamic>>> sales(
+    String companyId, {
+    int limit = 100,
+    int offset = 0,
+  }) {
+    if (limit < 1 || limit > 250 || offset < 0) {
+      throw ArgumentError('Sales page requires limit 1..250 and non-negative offset');
+    }
+    return _cachedList(
+      companyId,
+      '/api/v1/companies/$companyId/sales?limit=$limit&offset=$offset',
+    );
+  }
 
   Future<Map<String, dynamic>> salesDetail(
     String companyId, String invoiceId,
