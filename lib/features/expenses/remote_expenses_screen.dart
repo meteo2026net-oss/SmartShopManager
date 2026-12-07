@@ -28,6 +28,7 @@ class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
   late Future<_ExpenseData> _future;
   static const int _expensePageSize = 50;
   final List<Map<String, dynamic>> _additionalExpenses = [];
+  final Set<String> _knownExpenseIds = {};
   int _expenseOffset = 0;
   bool _hasMoreExpenses = false;
   bool _loadingMoreExpenses = false;
@@ -47,6 +48,9 @@ class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
     _expenseOffset = values[0].length;
     _hasMoreExpenses = values[0].length == _expensePageSize;
     _additionalExpenses.clear();
+    _knownExpenseIds
+      ..clear()
+      ..addAll(values[0].map((row) => row['id'].toString()));
     _loadingMoreExpenses = false;
     return _ExpenseData(expenses: values[0], branches: values[1]);
   }
@@ -58,6 +62,7 @@ class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
       _hasMoreExpenses = false;
       _loadingMoreExpenses = false;
       _additionalExpenses.clear();
+      _knownExpenseIds.clear();
       _future = _load();
     });
   }
@@ -73,10 +78,7 @@ class _RemoteExpensesScreenState extends State<RemoteExpensesScreen> {
         offset: _expenseOffset,
       );
       if (!mounted || generation != _expenseRequestGeneration) return;
-      final knownIds = <String>{
-        ..._additionalExpenses.map((row) => row['id'].toString()),
-      };
-      final newRows = page.where((row) => knownIds.add(row['id'].toString()));
+      final newRows = page.where((row) => _knownExpenseIds.add(row['id'].toString()));
       setState(() {
         _additionalExpenses.addAll(newRows);
         _expenseOffset += page.length;
