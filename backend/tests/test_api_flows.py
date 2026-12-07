@@ -460,6 +460,64 @@ def test_admin_cannot_deactivate_another_admin():
     assert denied.status_code == 403
 
 
+
+def test_sales_history_has_stable_offset_pagination_and_validates_bounds():
+    token, company_id = register(f"{uuid4()}@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    branch = client.get(
+        f"/api/v1/companies/{company_id}/branches", headers=headers
+    ).json()[0]
+    product = client.post(
+        f"/api/v1/companies/{company_id}/products",
+        headers=headers,
+        json={"sku": "SALES-PAGE-001", "name": "Paged sale item",
+              "unit_price_minor": 100, "cost_price_minor": 50},
+    )
+    assert product.status_code == 201, product.text
+
+    from app.database import SessionLocal
+    from app.models import Warehouse
+    with SessionLocal() as db:
+        warehouse = db.query(Warehouse).filter_by(
+            company_id=UUID(company_id), branch_id=UUID(branch["id"])
+        ).one()
+        warehouse_id = str(warehouse.id)
+
+    for number in ("PAGE-SALE-A", "PAGE-SALE-B", "PAGE-SALE-C"):
+        created = client.post(
+            f"/api/v1/companies/{company_id}/sales",
+            headers=headers,
+            json={"branch_id": branch["id"], "warehouse_id": warehouse_id,
+                  "invoice_number": number, "initial_payment_minor": 0,
+                  "payment_method": "cash",
+                  "lines": [{"product_id": product.json()["id"],
+                             "quantity": 1, "unit_price_minor": 100}]},
+        )
+        assert created.status_code == 201, created.text
+
+    full = client.get(
+        f"/api/v1/companies/{company_id}/sales?limit=10", headers=headers
+    )
+    first = client.get(
+        f"/api/v1/companies/{company_id}/sales?limit=2&offset=0", headers=headers
+    )
+    second = client.get(
+        f"/api/v1/companies/{company_id}/sales?limit=2&offset=2", headers=headers
+    )
+    assert full.status_code == first.status_code == second.status_code == 200
+    assert len(full.json()) == 3
+    assert [row["id"] for row in first.json()] == [row["id"] for row in full.json()[:2]]
+    assert [row["id"] for row in second.json()] == [row["id"] for row in full.json()[2:]]
+    assert set(row["id"] for row in first.json()).isdisjoint(
+        row["id"] for row in second.json()
+    )
+    for query in ("limit=0", "limit=251", "offset=-1"):
+        invalid = client.get(
+            f"/api/v1/companies/{company_id}/sales?{query}", headers=headers
+        )
+        assert invalid.status_code == 422
+
+
 def test_stock_movement_history_has_stable_offset_pagination():
     token, company_id = register(f"{uuid4()}@example.com")
     headers = {"Authorization": f"Bearer {token}"}
