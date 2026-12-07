@@ -515,6 +515,22 @@ def test_stock_movement_history_has_stable_offset_pagination():
         row["id"] for row in second.json()
     )
 
+    no_product_matches = client.get(
+        f"/api/v1/companies/{company_id}/stock/movements?product_id={uuid4()}",
+        headers=headers,
+    )
+    no_warehouse_matches = client.get(
+        f"/api/v1/companies/{company_id}/stock/movements?warehouse_id={uuid4()}",
+        headers=headers,
+    )
+    assert no_product_matches.status_code == no_warehouse_matches.status_code == 200
+    assert no_product_matches.json() == no_warehouse_matches.json() == []
+
+    assert client.get(
+        f"/api/v1/companies/{company_id}/stock/movements?limit=251",
+        headers=headers,
+    ).status_code == 422
+
     assert client.get(
         f"/api/v1/companies/{company_id}/stock/movements?limit=0",
         headers=headers,
