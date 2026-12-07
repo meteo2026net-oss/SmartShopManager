@@ -1,7 +1,7 @@
 import hashlib
 import json
 import uuid
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -131,13 +131,12 @@ def stock_movement_history(
     company_id: uuid.UUID,
     warehouse_id: uuid.UUID | None = None,
     product_id: uuid.UUID | None = None,
-    limit: int = 100,
+    limit: int = Query(default=100, ge=1, le=250),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     require_company_membership(company_id, user, db)
-    if limit < 1 or limit > 250:
-        raise HTTPException(status_code=422, detail="Limit must be between 1 and 250")
     statement = (
         select(StockMovement, Product.name, Product.sku, Warehouse.name)
         .join(Product, (Product.id == StockMovement.product_id) & (Product.company_id == StockMovement.company_id))
@@ -149,7 +148,7 @@ def stock_movement_history(
     if product_id is not None:
         statement = statement.where(StockMovement.product_id == product_id)
     rows = db.execute(
-        statement.order_by(StockMovement.created_at.desc()).limit(limit)
+        statement.order_by(StockMovement.created_at.desc(), StockMovement.id.desc()).offset(offset).limit(limit)
     ).all()
     return [{
         "id": str(movement.id),
